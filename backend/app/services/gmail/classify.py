@@ -68,7 +68,9 @@ _CONFIRMATION = _rx(
     r"application (received|submitted|confirmation)", r"your application (was|has been) sent to", r"successfully applied",
     r"we (got|have got) your application", r"thank you for (considering|choosing) .{0,40} (career|job|position|role)",
     r"קיבלנו את (קורות|מועמדות|פנייתך|בקשתך)", r"תודה (רבה )?על (הגשת|פנייתך|התעניינותך|מועמדותך|שליחת|ההתעניינות|שהגשת)",
-    r"(מועמדותך|המועמדות שלך) (התקבלה|הוגשה|נקלטה)", r"(הזמן שהקדשת|תודה) (ל|על )?הגשת (ה)?מועמדות", r"קורות החיים (שלך )?(התקבלו|נקלטו|הגיעו)", r"פנייתך התקבלה",
+    # "מועמדותך למשרת Data Engineer במחלקת X התקבלה": the job title may sit between the words (same line, not "לא התקבלה")
+    r"(מועמדותך|המועמדות שלך)[^\n.!?]{0,120}?(?<!לא )(התקבלה|הוגשה|נקלטה)", r"(הזמן שהקדשת|תודה) (ל|על )?הגשת (ה)?מועמדות",
+    r"קורות החיים (שלך )?[^\n.!?]{0,120}?(?<!לא )(התקבלו|נקלטו|הגיעו)", r"פנייתך התקבלה",
 )
 
 # "If you are not selected..." and "unfortunately we can't answer every applicant" are not rejections
