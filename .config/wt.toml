@@ -16,7 +16,7 @@ pre-start = "wt step copy-ignored"
 # Tests on this branch's code, isolated from the live containers. Run before opening a pull request;
 # also runs automatically if a branch is ever merged locally with `wt merge`.
 [pre-merge]
-test = "docker compose -p jh-{{ branch | sanitize | lower }} build api -q && docker compose -p jh-{{ branch | sanitize | lower }} run --rm --no-deps api pytest -q"
+test = "docker compose -p jh-{{ branch | sanitize | lower }} build api -q && docker compose -p jh-{{ branch | sanitize | lower }} run --rm --no-deps api sh -c 'ruff check . && ruff format --check . && pytest -q'"
 
 # Worktree removed: delete its Docker test containers, network and images
 [post-remove]
