@@ -1,15 +1,10 @@
 import { Link } from 'react-router-dom'
-import { fmtDate, isDue, sourceLabel, statusInfo, WORK_MODES, type JobSummary } from './api'
+import { fmtDate, isDue, matchTone, matchWord, sourceLabel, statusInfo, WORK_MODES, type JobSummary } from './api'
 
 export function StatusPill({ status }: { status: string }) {
   const s = statusInfo(status)
   return <span className={`pill ${s.tone}`}>{s.label}</span>
 }
-
-/** Grade bands: 75+ strong, 55-74 worth a look, below 55 weak */
-export const matchTone = (score: number) =>
-  score >= 75 ? 'bg-ok/15 text-ok border-ok/40' : score >= 55 ? 'bg-warn/15 text-warn border-warn/40' : 'bg-danger/10 text-danger border-danger/30'
-export const matchWord = (score: number) => (score >= 75 ? 'Strong match' : score >= 55 ? 'Partial match' : 'Weak match')
 
 export function MatchBadge({ score, large = false }: { score: number | null; large?: boolean }) {
   if (score == null) return null

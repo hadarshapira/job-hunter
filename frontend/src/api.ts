@@ -283,3 +283,8 @@ export const api = {
 export const isDue = (d: string | null) => !!d && d <= new Date().toISOString().slice(0, 10)
 export const fmtDate = (d: string | null) =>
   d ? new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : ''
+
+/** Grade bands: 75+ strong, 55-74 worth a look, below 55 weak */
+export const matchTone = (score: number) =>
+  score >= 75 ? 'bg-ok/15 text-ok border-ok/40' : score >= 55 ? 'bg-warn/15 text-warn border-warn/40' : 'bg-danger/10 text-danger border-danger/30'
+export const matchWord = (score: number) => (score >= 75 ? 'Strong match' : score >= 55 ? 'Partial match' : 'Weak match')
