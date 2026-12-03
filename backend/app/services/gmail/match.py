@@ -24,6 +24,7 @@ _LIKELY = {
     INTERVIEW: {Status.applied, Status.screening},
 }
 
+_LINKEDIN_SUBJECT = re.compile(r"^your application to (?P<t>.{3,80}?) at (?P<c>[^,.!]{2,60})$", re.I)  # LinkedIn's replies
 _COMPANY_IN_TEXT = [
     re.compile(r"application was sent to (?P<c>[^\n,.!]{2,60})", re.I),  # LinkedIn Easy Apply
     re.compile(r"(?:applying|application|your interest) (?:to|at|with|in(?: joining)?) (?P<c>[A-Z][\w&.'\- ]{1,50}?)(?:[,.!\n]| for | and | -|$)"),
@@ -113,6 +114,8 @@ def _clean_company(c: str) -> str:
 def guess(mail: Mail) -> Guess:
     """Company and job title named in the email (for adding a job you applied to elsewhere)."""
     g = Guess()
+    if m := _LINKEDIN_SUBJECT.match(mail.subject):
+        g.company, g.title = _clean_company(m.group("c")), m.group("t").strip()
     for text in (mail.subject, mail.text[:3000]):
         for rx in _COMPANY_IN_TEXT:
             if not g.company and (m := rx.search(text)):

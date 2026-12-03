@@ -1,5 +1,6 @@
-"""Small Gmail API client: searching the Inbox, reading a message, labels."""
+"""Small Gmail API client: searching mail, reading a message, labels."""
 
+import asyncio
 import base64
 import re
 from dataclasses import dataclass
@@ -10,6 +11,9 @@ import httpx
 from selectolax.lexbor import LexborHTMLParser
 
 API = "https://gmail.googleapis.com/gmail/v1/users/me"
+_RECOMMENDATIONS = re.compile(r"^\s*(top jobs looking for your skills|jobs you may (be interested in|like)|similar jobs|"
+                              r"more jobs for you|recommended jobs( for you)?)\s*$", re.I | re.M)
+_RATE_LIMITED = re.compile(r"rateLimitExceeded|userRateLimitExceeded|Quota exceeded", re.I)
 
 
 @dataclass
@@ -40,8 +44,13 @@ def _html_text(html: str) -> str:
     return body.text(separator="\n") if body else ""
 
 
+def _words(text: str) -> list[str]:
+    return re.sub(r"https?://\S+", " ", text).split()
+
+
 def _body(payload: dict) -> str:
-    """Plain text of a message: the text/plain part if there is one, else the HTML part as text."""
+    """Plain text of a message: the text/plain part, or the HTML part as text when there is no plain part
+    or it is only a stub (LinkedIn's plain part says "Your update from X" and the rejection is in the HTML)."""
     plain, html = [], []
 
     def walk(part: dict) -> None:
@@ -55,7 +64,13 @@ def _body(payload: dict) -> str:
             walk(p)
 
     walk(payload)
-    text = "\n".join(plain) if plain else "\n".join(_html_text(h) for h in html)
+    text = "\n".join(plain)
+    if html:
+        html_text = "\n".join(_html_text(h) for h in html)
+        if len(_words(html_text)) > 2 * len(_words(text)) + 20:
+            text = html_text
+    # Job recommendations at the bottom (LinkedIn) name other companies and titles: not part of the reply
+    text = _RECOMMENDATIONS.split(text, 1)[0]
     return re.sub(r"\n\s*\n+", "\n\n", text).strip()
 
 
@@ -77,7 +92,12 @@ class Gmail:
         self._label_ids: dict[str, str] | None = None  # label name -> id, read once per check
 
     async def _req(self, method: str, path: str, **kw) -> dict:
-        r = await self.client.request(method, f"{API}{path}", headers=self.headers, timeout=30, **kw)
+        for wait in (5, 15, 30, None):
+            r = await self.client.request(method, f"{API}{path}", headers=self.headers, timeout=30, **kw)
+            # Too many requests in a minute (a long catch-up after days without checks): wait and try again
+            if wait is None or not (r.status_code == 429 or (r.status_code == 403 and _RATE_LIMITED.search(r.text))):
+                break
+            await asyncio.sleep(wait)
         r.raise_for_status()
         return r.json() if r.content else {}
 

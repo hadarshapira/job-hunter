@@ -431,7 +431,7 @@ function GmailSection() {
         <>
           <p className="text-sm">
             ✓ Connected as <b>{s.email}</b>
-            <span className="text-muted"> · last check {s.last_sync_at ? new Date(s.last_sync_at).toLocaleString() : 'not yet'}</span>
+            <span className="text-muted"> · last successful check {s.last_sync_at ? new Date(s.last_sync_at).toLocaleString() : 'not yet'}</span>
           </p>
           {s.last_error && (
             <p className="text-sm text-danger">
