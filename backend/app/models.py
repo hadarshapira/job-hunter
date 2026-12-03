@@ -92,8 +92,16 @@ class Job(Base):
     )
 
 
-DEFAULT_TITLES = ["data engineer", "data platform", "big data", "data infrastructure", "analytics engineer",
-                  "data architect", "data lead", "data warehouse"]
+DEFAULT_TITLES = [
+    "data engineer",
+    "data platform",
+    "big data",
+    "data infrastructure",
+    "analytics engineer",
+    "data architect",
+    "data lead",
+    "data warehouse",
+]
 DEFAULT_EXCLUDE = ["junior", "intern", "student", "graduate"]
 # Gmail labels job emails are moved to. "A/B" is label B nested under A. Each user can rename them in Settings.
 DEFAULT_LABEL_APPLIED = "Job search/Applied"
@@ -195,7 +203,9 @@ class CollectionRun(Base):
     __tablename__ = "collection_runs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)  # None = scheduled
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )  # None = scheduled
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     added: Mapped[int] = mapped_column(Integer, default=0)

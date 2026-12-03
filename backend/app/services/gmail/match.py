@@ -9,13 +9,39 @@ from app.services.gmail.classify import CONFIRMATION, INTERVIEW, REJECTION
 from app.services.gmail.client import Mail
 
 # Senders that send mail on behalf of many companies: their domain says nothing about the company
-ATS_DOMAINS = ("greenhouse.io", "lever.co", "ashbyhq.com", "comeet.co", "comeet.com", "myworkday.com", "workday.com",
-               "smartrecruiters.com", "linkedin.com", "indeed.com", "glassdoor.com", "breezy.hr", "workable.com",
-               "bamboohr.com", "icims.com", "jobvite.com", "teamtailor.com", "hibob.com", "recruitee.com",
-               "gmail.com", "outlook.com", "hotmail.com", "yahoo.com", "taleo.net", "successfactors.com", "personio.de")
+ATS_DOMAINS = (
+    "greenhouse.io",
+    "lever.co",
+    "ashbyhq.com",
+    "comeet.co",
+    "comeet.com",
+    "myworkday.com",
+    "workday.com",
+    "smartrecruiters.com",
+    "linkedin.com",
+    "indeed.com",
+    "glassdoor.com",
+    "breezy.hr",
+    "workable.com",
+    "bamboohr.com",
+    "icims.com",
+    "jobvite.com",
+    "teamtailor.com",
+    "hibob.com",
+    "recruitee.com",
+    "gmail.com",
+    "outlook.com",
+    "hotmail.com",
+    "yahoo.com",
+    "taleo.net",
+    "successfactors.com",
+    "personio.de",
+)
 _GENERIC_NAME = re.compile(
     r"\b(careers?|jobs?|recruit(ing|ment|er|ers)?|talent( acquisition)?|hiring|team|hr|people|no-?reply|notifications?|"
-    r"via|greenhouse|lever|ashby|comeet|workday|linkedin|the)\b|[-|@•]", re.I)
+    r"via|greenhouse|lever|ashby|comeet|workday|linkedin|the)\b|[-|@•]",
+    re.I,
+)
 
 # Statuses an email of each kind most likely refers to, to choose between two jobs at one company
 _LIKELY = {
@@ -24,12 +50,18 @@ _LIKELY = {
     INTERVIEW: {Status.applied, Status.screening},
 }
 
-_LINKEDIN_SUBJECT = re.compile(r"^your application to (?P<t>.{3,80}?) at (?P<c>[^,.!]{2,60})$", re.I)  # LinkedIn's replies
+_LINKEDIN_SUBJECT = re.compile(
+    r"^your application to (?P<t>.{3,80}?) at (?P<c>[^,.!]{2,60})$", re.I
+)  # LinkedIn's replies
 _COMPANY_IN_TEXT = [
     re.compile(r"application was sent to (?P<c>[^\n,.!]{2,60})", re.I),  # LinkedIn Easy Apply
-    re.compile(r"(?:applying|application|your interest) (?:to|at|with|in(?: joining)?) (?P<c>[A-Z][\w&.'\- ]{1,50}?)(?:[,.!\n]| for | and | -|$)"),
+    re.compile(
+        r"(?:applying|application|your interest) (?:to|at|with|in(?: joining)?) (?P<c>[A-Z][\w&.'\- ]{1,50}?)(?:[,.!\n]| for | and | -|$)"
+    ),
     re.compile(r"(?:position|role|job) (?:at|with) (?P<c>[A-Z][\w&.'\- ]{1,50}?)(?:[,.!\n]| and | -|$)"),
-    re.compile(r"(?:the|our) (?P<c>[A-Z][\w&.'\-]{1,30}(?: [A-Z][\w&.'\-]{1,30})?) (?:team|recruiting team|talent team)\b"),
+    re.compile(
+        r"(?:the|our) (?P<c>[A-Z][\w&.'\-]{1,30}(?: [A-Z][\w&.'\-]{1,30})?) (?:team|recruiting team|talent team)\b"
+    ),
 ]
 _TITLE_IN_TEXT = [
     re.compile(r"(?:for|to) (?:the|our) (?P<t>[^\n,.!]{3,80}?) (?:position|role|job|opening)\b", re.I),
@@ -54,7 +86,27 @@ def _domain_names(domain: str) -> list[str]:
         return []
     parts = domain.split(".")
     # careers.wix.com -> wix ; mail.monday.co.il -> monday
-    core = [p for p in parts[:-1] if p not in ("co", "com", "org", "net", "ac", "gov", "mail", "careers", "jobs", "email", "hr", "em", "info", "notifications")]
+    core = [
+        p
+        for p in parts[:-1]
+        if p
+        not in (
+            "co",
+            "com",
+            "org",
+            "net",
+            "ac",
+            "gov",
+            "mail",
+            "careers",
+            "jobs",
+            "email",
+            "hr",
+            "em",
+            "info",
+            "notifications",
+        )
+    ]
     return [_norm(p) for p in core]
 
 
@@ -67,7 +119,9 @@ def score(mail: Mail, job: Job, linked_thread_jobs: set[int]) -> int:
     if len(key) >= 2:
         subject, body, name = _norm(mail.subject), _norm(mail.text[:4000]), _norm(mail.sender_name)
         first_word = key.split()[0]
-        if key in _domain_names(mail.sender_domain) or (len(first_word) >= 4 and first_word in _domain_names(mail.sender_domain)):
+        if key in _domain_names(mail.sender_domain) or (
+            len(first_word) >= 4 and first_word in _domain_names(mail.sender_domain)
+        ):
             points += 3
         if _contains(name, key):
             points += 3

@@ -6,15 +6,28 @@ from dataclasses import dataclass
 from app.models import UserSettings, WorkMode
 
 _SENIOR = re.compile(
-    r"\b(senior|sr\.?|staff|lead|principal|head|architect|expert|tech lead|team lead)\b|בכיר|ראש צוות|מוביל", re.I)
+    r"\b(senior|sr\.?|staff|lead|principal|head|architect|expert|tech lead|team lead)\b|בכיר|ראש צוות|מוביל", re.I
+)
 
 # Hebrew title words -> the English word they stand for, so English search phrases also match
 # Hebrew postings ("מהנדס/ת דאטה" counts as "data engineer")
 _HEBREW = {
-    "דאטה": "data", "נתונים": "data", "הנדסת": "engineering", "מהנדס": "engineer", "מהנדסת": "engineer",
-    "מפתח": "developer", "מפתחת": "developer", "ביג": "big", "פלטפורמה": "platform", "פלטפורמת": "platform",
-    "תשתיות": "infrastructure", "תשתית": "infrastructure", "אנליטיקה": "analytics", "ארכיטקט": "architect",
-    "בכיר": "senior", "בכירה": "senior",
+    "דאטה": "data",
+    "נתונים": "data",
+    "הנדסת": "engineering",
+    "מהנדס": "engineer",
+    "מהנדסת": "engineer",
+    "מפתח": "developer",
+    "מפתחת": "developer",
+    "ביג": "big",
+    "פלטפורמה": "platform",
+    "פלטפורמת": "platform",
+    "תשתיות": "infrastructure",
+    "תשתית": "infrastructure",
+    "אנליטיקה": "analytics",
+    "ארכיטקט": "architect",
+    "בכיר": "senior",
+    "בכירה": "senior",
 }
 
 
@@ -39,7 +52,7 @@ def _word_in(kw_word: str, words: list[str]) -> bool:
     for w in words:
         if w == kw_word:
             return True
-        if len(kw_word) >= 4 and w.startswith(kw_word) and w[len(kw_word):] in {"s", "ing", "ings", "er", "ers", "ed"}:
+        if len(kw_word) >= 4 and w.startswith(kw_word) and w[len(kw_word) :] in {"s", "ing", "ings", "er", "ers", "ed"}:
             return True
     return False
 
@@ -53,7 +66,9 @@ def title_matches(title: str, keywords: list[str], exclude: list[str], senior_on
     words = _title_words(title)
     # Every word of a keyword phrase must appear, in any order: "data engineer" matches "Engineer, Data Platform",
     # "Data Engineering Team Lead" and "מהנדס/ת דאטה"
-    return any(kw_words and all(_word_in(w, words) for w in kw_words) for kw_words in (_norm(k).split() for k in keywords))
+    return any(
+        kw_words and all(_word_in(w, words) for w in kw_words) for kw_words in (_norm(k).split() for k in keywords)
+    )
 
 
 @dataclass

@@ -38,7 +38,9 @@ log = logging.getLogger("jobhunter.gmail")
 MOVE_KINDS = {CONFIRMATION, REJECTION}  # interview emails stay in the Inbox
 LOOKBACK = timedelta(days=14)  # how far back the first check after connecting reads
 RECHECK = timedelta(hours=24)  # every check reads all mail this far back (always covers all of today)
-SEARCH = "-in:sent -in:drafts -in:chats"  # any folder or label except what you wrote (spam and trash are left out by Gmail)
+SEARCH = (
+    "-in:sent -in:drafts -in:chats"  # any folder or label except what you wrote (spam and trash are left out by Gmail)
+)
 
 # Never move a job backwards: which statuses each kind of email may change
 _FROM = {
@@ -51,8 +53,10 @@ _TO = {CONFIRMATION: Status.applied, INTERVIEW: Status.interview, REJECTION: Sta
 
 def labels_of(us: UserSettings | None) -> dict[str, str]:
     """Which Gmail label each kind of email is moved to: the user's own names from Settings."""
-    return {CONFIRMATION: (us.gmail_label_applied if us else "") or DEFAULT_LABEL_APPLIED,
-            REJECTION: (us.gmail_label_rejected if us else "") or DEFAULT_LABEL_REJECTED}
+    return {
+        CONFIRMATION: (us.gmail_label_applied if us else "") or DEFAULT_LABEL_APPLIED,
+        REJECTION: (us.gmail_label_rejected if us else "") or DEFAULT_LABEL_REJECTED,
+    }
 
 
 async def kind_labels(session: AsyncSession, user_id: int) -> dict[str, str]:
@@ -101,8 +105,13 @@ async def act(session: AsyncSession, gmail: Gmail, account: GmailAccount, msg: G
     msg.job_id = job.id
     msg.previous_status = job.status
     who = msg.sender.split("<")[0].strip() or msg.sender
-    job.events.append(Event(kind="email", text=f"{LABELS[msg.kind]} email from {who}: “{msg.subject}”",
-                            url=gmail_link(account, msg.gmail_id)))
+    job.events.append(
+        Event(
+            kind="email",
+            text=f"{LABELS[msg.kind]} email from {who}: “{msg.subject}”",
+            url=gmail_link(account, msg.gmail_id),
+        )
+    )
     target = _TO[msg.kind]
     if job.status in _FROM[msg.kind]:
         from app.api import _apply_status  # shared with manual status changes
@@ -117,8 +126,9 @@ async def act(session: AsyncSession, gmail: Gmail, account: GmailAccount, msg: G
 
 
 async def _jobs(session: AsyncSession, user_id: int) -> list[Job]:
-    return list((await session.scalars(
-        select(Job).where(Job.user_id == user_id).options(selectinload(Job.events)))).all())
+    return list(
+        (await session.scalars(select(Job).where(Job.user_id == user_id).options(selectinload(Job.events)))).all()
+    )
 
 
 async def handle(session: AsyncSession, gmail: Gmail, account: GmailAccount, mail: Mail) -> GmailMessage | None:
@@ -126,21 +136,49 @@ async def handle(session: AsyncSession, gmail: Gmail, account: GmailAccount, mai
     if kind is None:
         return None  # not a job email: nothing is stored
     jobs = await _jobs(session, account.user_id)
-    thread_jobs = set((await session.scalars(select(GmailMessage.job_id).where(
-        GmailMessage.user_id == account.user_id, GmailMessage.thread_id == mail.thread_id,
-        GmailMessage.job_id.is_not(None)))).all()) if mail.thread_id else set()
+    thread_jobs = (
+        set(
+            (
+                await session.scalars(
+                    select(GmailMessage.job_id).where(
+                        GmailMessage.user_id == account.user_id,
+                        GmailMessage.thread_id == mail.thread_id,
+                        GmailMessage.job_id.is_not(None),
+                    )
+                )
+            ).all()
+        )
+        if mail.thread_id
+        else set()
+    )
     g = guess(mail)
-    msg = GmailMessage(user_id=account.user_id, gmail_id=mail.id, thread_id=mail.thread_id, sender=_sender(mail)[:320],
-                       subject=mail.subject[:500], received_at=mail.received_at, kind=kind, action="unmatched",
-                       company_guess=g.company[:200], title_guess=g.title[:300])
+    msg = GmailMessage(
+        user_id=account.user_id,
+        gmail_id=mail.id,
+        thread_id=mail.thread_id,
+        sender=_sender(mail)[:320],
+        subject=mail.subject[:500],
+        received_at=mail.received_at,
+        kind=kind,
+        action="unmatched",
+        company_guess=g.company[:200],
+        title_guess=g.title[:300],
+    )
     session.add(msg)
     job = best_job(mail, kind, jobs, thread_jobs)
     if job is None and kind == CONFIRMATION and g.company and not any(score(mail, j, thread_jobs) >= 3 for j in jobs):
         # Applied somewhere the app didn't know about: add the job
         title = g.title or "Position from email"
-        job = Job(user_id=account.user_id, source="email", title=title[:300], company=g.company[:200], location="",
-                  dedup_key=dedup_key(title, g.company, ""), status=Status.saved,
-                  events=[Event(kind="created", text="Added from an email", url=gmail_link(account, mail.id))])
+        job = Job(
+            user_id=account.user_id,
+            source="email",
+            title=title[:300],
+            company=g.company[:200],
+            location="",
+            dedup_key=dedup_key(title, g.company, ""),
+            status=Status.saved,
+            events=[Event(kind="created", text="Added from an email", url=gmail_link(account, mail.id))],
+        )
         session.add(job)
         await matching.apply_one(session, job)
         await session.flush()
@@ -150,7 +188,9 @@ async def handle(session: AsyncSession, gmail: Gmail, account: GmailAccount, mai
     return msg
 
 
-async def sync_account(session: AsyncSession, client: httpx.AsyncClient, settings: Settings, account: GmailAccount) -> dict:
+async def sync_account(
+    session: AsyncSession, client: httpx.AsyncClient, settings: Settings, account: GmailAccount
+) -> dict:
     """Check one user's new mail. Returns counts for the screen."""
     summary = {"checked": 0, "job_emails": 0, "updated": 0, "unmatched": 0}
     try:
@@ -164,8 +204,19 @@ async def sync_account(session: AsyncSession, client: httpx.AsyncClient, setting
         elif _aware(account.last_sync_at) < since:
             since = _aware(account.last_sync_at) - timedelta(minutes=10)
         ids = await gmail.search_ids(f"{SEARCH} after:{int(since.timestamp())}")
-        done = set((await session.scalars(select(GmailMessage.gmail_id).where(
-            GmailMessage.user_id == account.user_id, GmailMessage.gmail_id.in_(ids)))).all()) if ids else set()
+        done = (
+            set(
+                (
+                    await session.scalars(
+                        select(GmailMessage.gmail_id).where(
+                            GmailMessage.user_id == account.user_id, GmailMessage.gmail_id.in_(ids)
+                        )
+                    )
+                ).all()
+            )
+            if ids
+            else set()
+        )
         oldest = _aware(account.connected_at) - LOOKBACK
         for mid in ids:
             if mid in done:
@@ -217,8 +268,13 @@ async def sync_all(maker: async_sessionmaker, client: httpx.AsyncClient | None =
 
 async def undo(session: AsyncSession, gmail: Gmail | None, msg: GmailMessage) -> None:
     """Put things back: email to the Inbox, previous status, and remove a job the email created."""
-    job = await session.scalar(select(Job).where(Job.id == msg.job_id, Job.user_id == msg.user_id)
-                               .options(selectinload(Job.events))) if msg.job_id else None
+    job = (
+        await session.scalar(
+            select(Job).where(Job.id == msg.job_id, Job.user_id == msg.user_id).options(selectinload(Job.events))
+        )
+        if msg.job_id
+        else None
+    )
     if gmail and msg.moved:
         # Take off the user's labels and their parents (older emails may have been filed under a parent)
         ours = await gmail.existing_label_ids(with_parents((await kind_labels(session, msg.user_id)).values()))

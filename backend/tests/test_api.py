@@ -8,7 +8,9 @@ async def test_requires_login(client):
 
 
 async def test_create_and_track_job(authed):
-    r = await authed.post("/api/jobs", json={"title": "Senior Data Engineer", "company": "Acme", "location": "Tel Aviv"})
+    r = await authed.post(
+        "/api/jobs", json={"title": "Senior Data Engineer", "company": "Acme", "location": "Tel Aviv"}
+    )
     assert r.status_code == 201
     job = r.json()
     assert job["status"] == "saved"
@@ -53,7 +55,13 @@ async def test_import_and_dedup(authed, monkeypatch):
 
 
 async def test_company_filter(authed):
-    for title, company in [("DE 1", "Acme"), ("DE 2", "acme "), ("DE 3", "Globex"), ("DE 4", "Northwind"), ("DE 5", "")]:
+    for title, company in [
+        ("DE 1", "Acme"),
+        ("DE 2", "acme "),
+        ("DE 3", "Globex"),
+        ("DE 4", "Northwind"),
+        ("DE 5", ""),
+    ]:
         r = await authed.post("/api/jobs", json={"title": title, "company": company})
         assert r.status_code == 201, r.text
 

@@ -62,7 +62,10 @@ def parse_linkedin_html(html: str) -> ParsedJob | None:
 
     criteria = {}
     for item in tree.css(".description__job-criteria-item"):
-        key, val = item.css_first(".description__job-criteria-subheader"), item.css_first(".description__job-criteria-text")
+        key, val = (
+            item.css_first(".description__job-criteria-subheader"),
+            item.css_first(".description__job-criteria-text"),
+        )
         if key and val:
             criteria[key.text(strip=True)] = val.text(strip=True)
     details = [f"{k}: {v}" for k, v in criteria.items() if v and v != "Not Applicable"]
@@ -100,7 +103,9 @@ async def extract_linkedin(url: str, client: httpx.AsyncClient) -> ParsedJob | N
             return None
         r = await client.get(GUEST_API.format(id=job_id), headers={"Accept-Language": "en-US,en;q=0.9"})
         if r.status_code != 200:
-            r = await client.get(f"https://www.linkedin.com/jobs/view/{job_id}/", headers={"Accept-Language": "en-US,en;q=0.9"})
+            r = await client.get(
+                f"https://www.linkedin.com/jobs/view/{job_id}/", headers={"Accept-Language": "en-US,en;q=0.9"}
+            )
         return parse_linkedin_html(r.text) if r.status_code == 200 else None
     except httpx.HTTPError:
         return None

@@ -65,8 +65,13 @@ def _skills_part(job_needs: dict[str, str], mine: list[str]) -> tuple[dict | Non
     req = [r for r in rows if r["need"] == "required"]
     detail = (
         f"{sum(r['status'] == 'have' for r in req)} of {len(req)} required skills"
-        + (f", {sum(r['status'] == 'similar' for r in req)} similar" if any(r["status"] == "similar" for r in req) else "")
-        if req else f"{sum(r['status'] == 'have' for r in rows)} of {len(rows)} nice-to-have skills"
+        + (
+            f", {sum(r['status'] == 'similar' for r in req)} similar"
+            if any(r["status"] == "similar" for r in req)
+            else ""
+        )
+        if req
+        else f"{sum(r['status'] == 'have' for r in rows)} of {len(rows)} nice-to-have skills"
     )
     return {"score": round(100 * got / total), "detail": detail}, rows
 
@@ -91,7 +96,10 @@ def _seniority_part(title: str, mine: int | None) -> dict | None:
         score = {1: 70, 2: 45}.get(lo - mine, 20)
     else:
         score = 80 if mine - hi <= 3 else 60  # more senior than the role: still possible
-    return {"score": score, "detail": f"{level.capitalize()} role (usually {lo}-{hi if hi < 40 else '+'} years)".replace("-+", "+")}
+    return {
+        "score": score,
+        "detail": f"{level.capitalize()} role (usually {lo}-{hi if hi < 40 else '+'} years)".replace("-+", "+"),
+    }
 
 
 def _role_part(title: str, s: UserSettings | None) -> dict | None:
@@ -138,22 +146,27 @@ def score_job(job: Job, profile: UserProfile | None, s: UserSettings | None) -> 
         "role": _role_part(job.title, s),
         "location": _location_part(job, s),
     }
-    labels = {"skills": "Skills", "experience": "Experience", "seniority": "Seniority", "role": "Role", "location": "Location"}
+    labels = {
+        "skills": "Skills",
+        "experience": "Experience",
+        "seniority": "Seniority",
+        "role": "Role",
+        "location": "Location",
+    }
     scored = {k: p for k, p in parts.items() if p and p["score"] is not None}
     total_w = sum(WEIGHTS[k] for k in scored)
     score = round(sum(WEIGHTS[k] * p["score"] for k, p in scored.items()) / total_w) if total_w else None
     notes = []
     if skills_part is None:
-        notes.append("The job description names no skills we recognise, so the grade leans on title, experience and location.")
+        notes.append(
+            "The job description names no skills we recognise, so the grade leans on title, experience and location."
+        )
     if len((job.description or "").strip()) < 200:
         notes.append("The job description is short or missing; the grade is a rough guess.")
     return {
         "version": VERSION,
         "score": score,
-        "parts": [
-            {"key": k, "label": labels[k], "weight": WEIGHTS[k], **p}
-            for k, p in parts.items() if p
-        ],
+        "parts": [{"key": k, "label": labels[k], "weight": WEIGHTS[k], **p} for k, p in parts.items() if p],
         "skills": rows,
         "required_years": years_req,
         "your_years": profile.years_experience,

@@ -57,10 +57,20 @@ async def _out(session: AsyncSession, s) -> SettingsOut:
         cached = await session.get(GeoCache, normalize_place(s.home_label))
         label = cached.label if cached else s.home_label
     return SettingsOut(
-        home_label=s.home_label, work_modes=s.work_modes, max_km_onsite=s.max_km_onsite, max_km_hybrid=s.max_km_hybrid,
-        title_keywords=s.title_keywords, exclude_keywords=s.exclude_keywords, senior_only=s.senior_only,
-        skip_agencies=s.skip_agencies, sources=ingest.enabled_sources(s), ai_grading=s.ai_grading, ai_available=ai_match.available(),
-        home_found=label, home_lat=s.home_lat, home_lon=s.home_lon,
+        home_label=s.home_label,
+        work_modes=s.work_modes,
+        max_km_onsite=s.max_km_onsite,
+        max_km_hybrid=s.max_km_hybrid,
+        title_keywords=s.title_keywords,
+        exclude_keywords=s.exclude_keywords,
+        senior_only=s.senior_only,
+        skip_agencies=s.skip_agencies,
+        sources=ingest.enabled_sources(s),
+        ai_grading=s.ai_grading,
+        ai_available=ai_match.available(),
+        home_found=label,
+        home_lat=s.home_lat,
+        home_lon=s.home_lon,
     )
 
 
@@ -72,7 +82,9 @@ async def get_user_settings(user: User = Depends(current_user), session: AsyncSe
 
 
 @router.put("/settings", response_model=SettingsOut)
-async def put_user_settings(body: SettingsIn, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
+async def put_user_settings(
+    body: SettingsIn, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)
+):
     modes = [m for m in body.work_modes if m in MODES]
     if not modes:
         raise HTTPException(422, "Choose at least one work mode")
@@ -123,14 +135,23 @@ class CompanyIn(BaseModel):
 async def list_companies(user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
     rows = (await session.scalars(select(Company).order_by(Company.name))).all()
     return [
-        CompanyOut(id=c.id, ats=c.ats, slug=c.slug, name=c.name, mine=c.added_by == user.id,
-                   ok=not c.last_error, last_error=c.last_error)
+        CompanyOut(
+            id=c.id,
+            ats=c.ats,
+            slug=c.slug,
+            name=c.name,
+            mine=c.added_by == user.id,
+            ok=not c.last_error,
+            last_error=c.last_error,
+        )
         for c in rows
     ]
 
 
 @router.post("/companies", response_model=CompanyOut, status_code=201)
-async def add_company(body: CompanyIn, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
+async def add_company(
+    body: CompanyIn, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)
+):
     ref = boards.board_from_url(body.board)
     if not ref:
         raise HTTPException(422, "Paste a Greenhouse, Lever or Ashby careers link (e.g. https://jobs.lever.co/company)")
@@ -152,7 +173,9 @@ async def add_company(body: CompanyIn, user: User = Depends(current_user), sessi
 
 
 @router.delete("/companies/{company_id}", status_code=204)
-async def delete_company(company_id: int, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
+async def delete_company(
+    company_id: int, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)
+):
     company = await session.get(Company, company_id)
     if not company or company.added_by != user.id:
         raise HTTPException(404, "Company not found (you can only remove companies you added)")

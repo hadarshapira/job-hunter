@@ -44,7 +44,13 @@ SKILLS: list[Skill] = [
     _s("Spark Streaming", "stream processing", r"spark\s*(?:structured\s*)?streaming"),
     _s("Kafka Streams", "stream processing", r"kafka\s*streams", r"ksql(?:db)?"),
     _s("Beam/Dataflow", "stream processing", r"apache beam", r"dataflow"),
-    _s("Dask/Ray", "distributed processing", r"dask", r"\bray(?:\.io| cluster| serve| tune| data)\b", r"\bRay(?=\s*(?:,|/|\)|\band\b))"),
+    _s(
+        "Dask/Ray",
+        "distributed processing",
+        r"dask",
+        r"\bray(?:\.io| cluster| serve| tune| data)\b",
+        r"\bRay(?=\s*(?:,|/|\)|\band\b))",
+    ),
     _s("Pandas", "python data", r"pandas", r"polars"),
     # Messaging / streaming platforms
     _s("Kafka", "messaging", r"kafka(?!\s*streams)", r"confluent"),
@@ -87,7 +93,15 @@ SKILLS: list[Skill] = [
     _s("DynamoDB", "nosql database", r"dynamo\s*db"),
     _s("Redis", "nosql database", r"\bredis\b"),
     _s("Elasticsearch", "search database", r"elastic\s*search", r"opensearch", r"\belk\b"),
-    _s("Vector databases", "search database", r"vector\s*(?:db|database|store)s?", r"pinecone", r"pgvector", r"weaviate", r"milvus"),
+    _s(
+        "Vector databases",
+        "search database",
+        r"vector\s*(?:db|database|store)s?",
+        r"pinecone",
+        r"pgvector",
+        r"weaviate",
+        r"milvus",
+    ),
     # Cloud
     _s("AWS", "cloud", r"\baws\b", r"amazon web services"),
     _s("GCP", "cloud", r"\bgcp\b", r"google cloud"),
@@ -107,7 +121,15 @@ SKILLS: list[Skill] = [
     _s("Linux", "os", r"linux", r"unix"),
     # Data quality, governance, observability
     _s("Data quality", "data quality", r"data quality", r"great expectations", r"\bsoda\b", r"monte carlo"),
-    _s("Data modeling", "data modeling", r"data model(?:l)?ing", r"dimensional model", r"star schema", r"data vault", r"kimball"),
+    _s(
+        "Data modeling",
+        "data modeling",
+        r"data model(?:l)?ing",
+        r"dimensional model",
+        r"star schema",
+        r"data vault",
+        r"kimball",
+    ),
     _s("Data governance", "governance", r"data governance", r"data catalog", r"datahub", r"unity catalog", r"lineage"),
     _s("Monitoring", "observability", r"prometheus", r"grafana", r"datadog", r"observability"),
     # BI / analytics
@@ -122,6 +144,7 @@ SKILLS: list[Skill] = [
 ]
 
 BY_NAME = {s.name.lower(): s for s in SKILLS}
+
 
 def _compile(s: Skill) -> re.Pattern:
     """One regex per skill. Plain aliases must stand alone as words: not preceded by a letter or "."
@@ -142,19 +165,25 @@ _COMPILED = [(s, _compile(s)) for s in SKILLS]
 # Lines/sections that mark optional skills
 _NICE_HEAD = re.compile(
     r"^\W*(nice[\s-]to[\s-]have|advantages?|bonus(?: points)?|preferred(?: qualifications)?|"
-    r"it(?:'|’)?s a plus|a plus|pluses|extra credit|great to have|good to have|would be great)\W*$", re.I)
+    r"it(?:'|’)?s a plus|a plus|pluses|extra credit|great to have|good to have|would be great)\W*$",
+    re.I,
+)
 _NICE_INLINE = re.compile(
-    r"\b(advantage|nice to have|a plus|is a plus|bonus|(?<!strongly )preferred|desirable|familiarity with)\b", re.I)
+    r"\b(advantage|nice to have|a plus|is a plus|bonus|(?<!strongly )preferred|desirable|familiarity with)\b", re.I
+)
 # Bullets and sentences inside one line ("- Python. - Spark (an advantage).")
 _SEGMENT = re.compile(r"(?<=[.;!?])\s+(?=[A-Z(])|\s+[-–•·*]\s+(?=[A-Z0-9(])|^\s*[-–•·*]\s+|•")
 
 
 def _segments(line: str) -> list[str]:
     return [s.strip() for s in _SEGMENT.split(line) if s and s.strip()]
+
+
 _REQ_HEAD = re.compile(
     r"^\W*(requirements?|qualifications?|what you(?:'|’)?ll need|what you need.*|must[\s-]haves?|"
     r"what we(?:'|’)?re looking for|who you are|about you|you have|skills|responsibilities|what you(?:'|’)?ll do.*)\W*$",
-    re.I)
+    re.I,
+)
 
 
 def find_skills(text: str) -> list[str]:
@@ -215,7 +244,8 @@ def canonical(name: str) -> str:
 _YEARS_REQ = re.compile(r"(\d{1,2})\s*\+?\s*(?:-\s*\d{1,2}\s*)?(?:\+\s*)?years?", re.I)
 _RANGE = re.compile(
     r"(?:(?:0?[1-9]|1[0-2])[./-])?((?:19|20)\d{2})\s*(?:-|–|—|to)\s*(?:(?:0?[1-9]|1[0-2])[./-])?((?:19|20)\d{2}|present|current|now|today)",
-    re.I)
+    re.I,
+)
 
 
 def required_years(description: str) -> int | None:
@@ -237,8 +267,10 @@ def cv_years(cv_text: str, this_year: int) -> int | None:
     text = cv_text or ""
     edu = re.search(r"^\s*(education|academic|studies)\b.*$", text, re.I | re.M)
     if edu:
-        nxt = re.search(r"^\s*(experience|work|employment|professional|skills|projects)\b", text[edu.end():], re.I | re.M)
-        text = text[: edu.start()] + (text[edu.end() + nxt.start():] if nxt else "")
+        nxt = re.search(
+            r"^\s*(experience|work|employment|professional|skills|projects)\b", text[edu.end() :], re.I | re.M
+        )
+        text = text[: edu.start()] + (text[edu.end() + nxt.start() :] if nxt else "")
     spans = []
     for m in _RANGE.finditer(text):
         start = int(m.group(1))

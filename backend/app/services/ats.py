@@ -81,6 +81,7 @@ async def _ashby(client: httpx.AsyncClient, org: str, job_id: str) -> ParsedJob 
 
 # --- Converters from each ATS's JSON to ParsedJob (also used by the board collectors) ---
 
+
 def greenhouse_job(d: dict, board: str) -> ParsedJob:
     description = html_to_text(unescape(d.get("content", "")))
     location = (d.get("location") or {}).get("name", "")

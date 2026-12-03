@@ -102,7 +102,9 @@ def _preferences(profile: UserProfile, s: UserSettings | None) -> str:
             lines.append("Wants senior-level roles only")
         lines.append(f"Work modes they accept: {', '.join(s.work_modes)}")
         if s.home_label:
-            lines.append(f"Lives in {s.home_label}; on-site up to {s.max_km_onsite} km, hybrid up to {s.max_km_hybrid} km")
+            lines.append(
+                f"Lives in {s.home_label}; on-site up to {s.max_km_onsite} km, hybrid up to {s.max_km_hybrid} km"
+            )
     return "\n".join(lines)
 
 
@@ -169,8 +171,14 @@ async def _call(system: str, user_text: str) -> AIGrade:
     if resp.stop_reason == "max_tokens" or resp.parsed_output is None:
         raise GradeError("The AI's answer couldn't be read.")
     u = resp.usage
-    log.info("ai_match model=%s in=%s cache_write=%s cached=%s out=%s", resp.model, u.input_tokens,
-             u.cache_creation_input_tokens, u.cache_read_input_tokens, u.output_tokens)
+    log.info(
+        "ai_match model=%s in=%s cache_write=%s cached=%s out=%s",
+        resp.model,
+        u.input_tokens,
+        u.cache_creation_input_tokens,
+        u.cache_read_input_tokens,
+        u.output_tokens,
+    )
     return resp.parsed_output
 
 
@@ -213,10 +221,13 @@ async def grade_pending(maker: async_sessionmaker, limit: int = RUN_LIMIT) -> di
             profile = await session.get(UserProfile, s.user_id)
             if not ready(profile, s):
                 continue
-            jobs = (await session.scalars(
-                select(Job).where(Job.user_id == s.user_id, Job.status.not_in(SKIP_STATUSES))
-                .order_by(Job.created_at.desc())
-            )).all()
+            jobs = (
+                await session.scalars(
+                    select(Job)
+                    .where(Job.user_id == s.user_id, Job.status.not_in(SKIP_STATUSES))
+                    .order_by(Job.created_at.desc())
+                )
+            ).all()
             todo = [j for j in jobs if (j.ai_match or {}).get("key") != fingerprint(j, profile, s)][: limit - graded]
             if not todo:
                 continue

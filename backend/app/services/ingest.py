@@ -19,7 +19,13 @@ from app.services.quality import assess
 
 log = logging.getLogger("jobhunter.ingest")
 MAX_JSEARCH_QUERIES = 4  # per day (results cached 20 h), across all users (free plan: 200/month)
-SOURCE_LABEL = {"linkedin": "LinkedIn", "jsearch": "JSearch", "greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby"}
+SOURCE_LABEL = {
+    "linkedin": "LinkedIn",
+    "jsearch": "JSearch",
+    "greenhouse": "Greenhouse",
+    "lever": "Lever",
+    "ashby": "Ashby",
+}
 
 
 async def settings_for(session: AsyncSession, user_id: int) -> UserSettings:
@@ -63,8 +69,12 @@ def _wanted_by_anyone(all_settings: list[UserSettings], source: str):
 
 
 async def _gather_postings(
-    session: AsyncSession, client: httpx.AsyncClient, all_settings: list[UserSettings], errors: list[str],
-    boards_wanted: set[str], stats: dict,
+    session: AsyncSession,
+    client: httpx.AsyncClient,
+    all_settings: list[UserSettings],
+    errors: list[str],
+    boards_wanted: set[str],
+    stats: dict,
 ):
     queries = jsearch_queries(all_settings)
     postings: dict[str, Posting] = {}
@@ -90,8 +100,14 @@ async def _gather_postings(
                 postings[p.key] = p
 
     if "linkedin" in boards_wanted:
-        for p in await linkedin.collect(session, client, _phrases(all_settings, "linkedin"),
-                                        _wanted_by_anyone(all_settings, "linkedin"), errors, stats):
+        for p in await linkedin.collect(
+            session,
+            client,
+            _phrases(all_settings, "linkedin"),
+            _wanted_by_anyone(all_settings, "linkedin"),
+            errors,
+            stats,
+        ):
             postings[p.key] = p
 
     for q in queries:
@@ -126,15 +142,19 @@ async def _add_for_user(
         funnel[source][what] += 1
 
     existing_keys = set(
-        (await session.scalars(select(Job.posting_key).where(Job.user_id == user_id, Job.posting_key.is_not(None)))).all()
+        (
+            await session.scalars(select(Job.posting_key).where(Job.user_id == user_id, Job.posting_key.is_not(None)))
+        ).all()
     )
     existing_dedup: set[str] = set()
     # company|title -> coordinates of jobs already in the feed, to catch the same job with the city
     # spelled differently ("Tel Aviv-Yafo" vs "תל אביב -יפו") or a company suffix ("Wix.com, Inc.")
     nearby: dict[str, list[tuple[float | None, float | None]]] = {}
-    for row in (await session.execute(
-        select(Job.dedup_key, Job.title, Job.company, Job.lat, Job.lon).where(Job.user_id == user_id)
-    )).all():
+    for row in (
+        await session.execute(
+            select(Job.dedup_key, Job.title, Job.company, Job.lat, Job.lon).where(Job.user_id == user_id)
+        )
+    ).all():
         existing_dedup.add(row.dedup_key)
         nearby.setdefault(loose_key(row.title, row.company), []).append((row.lat, row.lon))
 
@@ -160,9 +180,7 @@ async def _add_for_user(
             note(p.source, "title")
             continue
         distance = (
-            haversine_km(s.home_lat, s.home_lon, p.lat, p.lon)
-            if s.home_lat is not None and p.lat is not None
-            else None
+            haversine_km(s.home_lat, s.home_lon, p.lat, p.lon) if s.home_lat is not None and p.lat is not None else None
         )
         decision = location_decision(s, p.job.work_mode, distance)
         if not decision.ok:
@@ -194,8 +212,13 @@ async def _add_for_user(
             lon=p.lon,
             distance_km=round(distance, 1) if distance is not None else None,
             status=Status.new,
-            events=[Event(kind="created", text=f"Found on {SOURCE_LABEL.get(p.source, p.source)}"
-                          + (f" (via {job.extra['publisher']})" if job.extra.get("publisher") else ""))],
+            events=[
+                Event(
+                    kind="created",
+                    text=f"Found on {SOURCE_LABEL.get(p.source, p.source)}"
+                    + (f" (via {job.extra['publisher']})" if job.extra.get("publisher") else ""),
+                )
+            ],
         )
         matching.apply(new_job, profile, s)
         session.add(new_job)
@@ -210,8 +233,11 @@ async def _add_for_user(
 async def remove_agency_jobs(session: AsyncSession, user_id: int) -> int:
     """Delete this user's recruitment-agency jobs that are still "new". Jobs the user saved, applied to
     or archived are theirs and stay. Returns how many were removed."""
-    rows = (await session.execute(select(Job.id, Job.company, Job.description).where(
-        Job.user_id == user_id, Job.status == Status.new))).all()
+    rows = (
+        await session.execute(
+            select(Job.id, Job.company, Job.description).where(Job.user_id == user_id, Job.status == Status.new)
+        )
+    ).all()
     ids = [r.id for r in rows if agencies.is_agency(r.company, r.description or "")]
     if ids:
         await session.execute(delete(Event).where(Event.job_id.in_(ids)))
@@ -220,7 +246,10 @@ async def remove_agency_jobs(session: AsyncSession, user_id: int) -> int:
 
 
 async def collect(
-    maker: async_sessionmaker, user_ids: list[int] | None = None, *, client: httpx.AsyncClient | None = None,
+    maker: async_sessionmaker,
+    user_ids: list[int] | None = None,
+    *,
+    client: httpx.AsyncClient | None = None,
     remove_closed: bool = False,
 ) -> dict:
     """Run one collection. user_ids=None means all users (the scheduled run).

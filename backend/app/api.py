@@ -150,7 +150,9 @@ async def get_company_filter(user: User = Depends(current_user), session: AsyncS
 
 
 @router.put("/company-filter", response_model=CompanyFilter)
-async def put_company_filter(body: CompanyFilter, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
+async def put_company_filter(
+    body: CompanyFilter, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)
+):
     """Save the jobs list company filter. It's kept on the account, so phone and desktop share it."""
     names: dict[str, str] = {}
     for c in body.companies:
@@ -185,7 +187,9 @@ async def create_job(body: JobCreate, user: User = Depends(current_user), sessio
 
 
 @router.post("/jobs/import", response_model=ImportResult)
-async def import_job(body: ImportRequest, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
+async def import_job(
+    body: ImportRequest, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)
+):
     url = str(body.url)
     existing = await session.scalar(select(Job.id).where(Job.user_id == user.id, Job.url == url))
     if existing:
@@ -228,7 +232,9 @@ def _log_issues(url: str, parsed) -> None:
     if parsed.issues:
         log.warning(
             "import_quality host=%s extractor=%s issues=%s",
-            httpx.URL(url).host, parsed.extra.get("extractor"), "; ".join(parsed.issues),
+            httpx.URL(url).host,
+            parsed.extra.get("extractor"),
+            "; ".join(parsed.issues),
         )
 
 
@@ -254,7 +260,9 @@ async def reimport_job(job_id: int, user: User = Depends(current_user), session:
     job.parse_issues = "\n".join(parsed.issues)
     job.dedup_key = dedup_key(job.title, job.company, job.location)
     await matching.apply_one(session, job)
-    job.events.append(Event(kind="note", text="Re-imported: " + (", ".join(changed) + " updated" if changed else "no changes")))
+    job.events.append(
+        Event(kind="note", text="Re-imported: " + (", ".join(changed) + " updated" if changed else "no changes"))
+    )
     job.updated_at = datetime.now(UTC)
     await session.commit()
     _log_issues(job.url, parsed)
@@ -310,16 +318,28 @@ async def stats(user: User = Depends(current_user), session: AsyncSession = Depe
     by_status = dict((await session.execute(select(Job.status, func.count()).where(mine).group_by(Job.status))).all())
     by_source = dict((await session.execute(select(Job.source, func.count()).where(mine).group_by(Job.source))).all())
     applied_total = await session.scalar(select(func.count()).where(mine, Job.applied_at.is_not(None))) or 0
-    responded = await session.scalar(
-        select(func.count()).where(mine, Job.applied_at.is_not(None), Job.status.in_([s.value for s in RESPONDED]))
-    ) or 0
-    due = await session.scalar(
-        select(func.count()).where(mine, Job.follow_up_on.is_not(None), Job.follow_up_on <= date.today())
-    ) or 0
+    responded = (
+        await session.scalar(
+            select(func.count()).where(mine, Job.applied_at.is_not(None), Job.status.in_([s.value for s in RESPONDED]))
+        )
+        or 0
+    )
+    due = (
+        await session.scalar(
+            select(func.count()).where(mine, Job.follow_up_on.is_not(None), Job.follow_up_on <= date.today())
+        )
+        or 0
+    )
     # The "New for you" badge follows the company filter, like the list it opens
-    new = await session.scalar(_by_company(
-        select(func.count()).select_from(Job).where(mine, Job.status == Status.new), await _company_filter(session, user)
-    )) or 0
+    new = (
+        await session.scalar(
+            _by_company(
+                select(func.count()).select_from(Job).where(mine, Job.status == Status.new),
+                await _company_filter(session, user),
+            )
+        )
+        or 0
+    )
     return Stats(
         new=new,
         by_status=by_status,

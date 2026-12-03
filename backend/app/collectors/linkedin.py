@@ -31,12 +31,12 @@ log = logging.getLogger("jobhunter.linkedin")
 SEARCH = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
 ISRAEL_GEO_ID = "101620260"
 PAST_WEEK = "r604800"
-MAX_PAGES = 8          # per title phrase: up to 80 newest jobs
-MODE_PAGES = 3         # per title phrase, for each of Remote / Hybrid
-MAX_DETAILS = 80       # job pages read per run; the rest are read in the next run
+MAX_PAGES = 8  # per title phrase: up to 80 newest jobs
+MODE_PAGES = 3  # per title phrase, for each of Remote / Hybrid
+MAX_DETAILS = 80  # job pages read per run; the rest are read in the next run
 MAX_KEYWORDS = 6
 CACHE_DAYS = 30
-DELAY = (1.0, 2.0)     # seconds between requests
+DELAY = (1.0, 2.0)  # seconds between requests
 HEADERS = {"Accept-Language": "en-US,en;q=0.9"}
 # Region-level locations are too vague for a distance (Central District spans 60+ km)
 _VAGUE = re.compile(r"^(central|center|northern|southern|north|south)\s+district\b|^israel$", re.I)
@@ -74,14 +74,16 @@ def parse_cards(html: str) -> list[Card]:
         if when and (dt := when.attributes.get("datetime")):
             with contextlib.suppress(ValueError):
                 posted = _date.fromisoformat(dt[:10])
-        cards.append(Card(
-            id=m.group(1),
-            title=text(".base-search-card__title"),
-            company=text(".base-search-card__subtitle"),
-            location=text(".job-search-card__location"),
-            url=f"https://www.linkedin.com/jobs/view/{m.group(1)}/",
-            posted=posted,
-        ))
+        cards.append(
+            Card(
+                id=m.group(1),
+                title=text(".base-search-card__title"),
+                company=text(".base-search-card__subtitle"),
+                location=text(".job-search-card__location"),
+                url=f"https://www.linkedin.com/jobs/view/{m.group(1)}/",
+                posted=posted,
+            )
+        )
     return cards
 
 
@@ -100,8 +102,13 @@ async def search_ids(client: httpx.AsyncClient, keyword: str, pages: int, workpl
     """Newest-first cards for one keyword, paging until results run out or repeat."""
     seen: dict[str, Card] = {}
     for page in range(pages):
-        params = {"keywords": keyword, "location": "Israel", "geoId": ISRAEL_GEO_ID, "f_TPR": PAST_WEEK,
-                  "start": page * 10}
+        params = {
+            "keywords": keyword,
+            "location": "Israel",
+            "geoId": ISRAEL_GEO_ID,
+            "f_TPR": PAST_WEEK,
+            "start": page * 10,
+        }
         if workplace:
             params["f_WT"] = workplace
         if page or workplace:
@@ -158,7 +165,10 @@ async def collect(
     keys = [f"linkedin:{c.id}" for c in candidates]
     known: dict[str, dict] = {}
     if keys:
-        known = {row.key: row.data for row in (await session.scalars(select(PostingCache).where(PostingCache.key.in_(keys)))).all()}
+        known = {
+            row.key: row.data
+            for row in (await session.scalars(select(PostingCache).where(PostingCache.key.in_(keys)))).all()
+        }
 
     postings, fetched, deferred = [], 0, 0
     limited = False
@@ -166,10 +176,15 @@ async def collect(
         key = f"linkedin:{c.id}"
         if key in known:
             d = known[key]
-            parsed = ParsedJob(title=d.get("title", ""), company=d.get("company", ""), location=d.get("location", ""),
-                               work_mode=d.get("work_mode") or WorkMode.unknown, description=d.get("description", ""),
-                               salary=d.get("salary"),
-                               posted_at=_date.fromisoformat(d["posted_at"]) if d.get("posted_at") else None)
+            parsed = ParsedJob(
+                title=d.get("title", ""),
+                company=d.get("company", ""),
+                location=d.get("location", ""),
+                work_mode=d.get("work_mode") or WorkMode.unknown,
+                description=d.get("description", ""),
+                salary=d.get("salary"),
+                posted_at=_date.fromisoformat(d["posted_at"]) if d.get("posted_at") else None,
+            )
         elif limited or fetched >= MAX_DETAILS:
             deferred += 1
             continue
@@ -189,14 +204,30 @@ async def collect(
             except httpx.HTTPError:
                 pass
             if parsed is not None:
-                session.add(PostingCache(key=key, fetched_at=now, data={
-                    "title": parsed.title, "company": parsed.company, "location": parsed.location,
-                    "work_mode": str(parsed.work_mode), "description": parsed.description, "salary": parsed.salary,
-                    "posted_at": parsed.posted_at.isoformat() if parsed.posted_at else None,
-                }))
+                session.add(
+                    PostingCache(
+                        key=key,
+                        fetched_at=now,
+                        data={
+                            "title": parsed.title,
+                            "company": parsed.company,
+                            "location": parsed.location,
+                            "work_mode": str(parsed.work_mode),
+                            "description": parsed.description,
+                            "salary": parsed.salary,
+                            "posted_at": parsed.posted_at.isoformat() if parsed.posted_at else None,
+                        },
+                    )
+                )
             if parsed is None:  # page unreadable: keep the card so the job isn't lost
-                parsed = ParsedJob(title=c.title, company=c.company, location=c.location, work_mode=WorkMode.unknown,
-                                   description="", posted_at=c.posted)
+                parsed = ParsedJob(
+                    title=c.title,
+                    company=c.company,
+                    location=c.location,
+                    work_mode=WorkMode.unknown,
+                    description="",
+                    posted_at=c.posted,
+                )
         parsed.title = parsed.title or c.title
         parsed.company = parsed.company or c.company
         parsed.location = parsed.location or c.location
@@ -213,6 +244,12 @@ async def collect(
     stats["linkedin_read"] = fetched
     if deferred:
         stats["linkedin_deferred"] = deferred
-    log.info("linkedin keywords=%s cards=%d candidates=%d fetched=%d deferred=%d",
-             keywords[:MAX_KEYWORDS], len(cards), len(candidates), fetched, deferred)
+    log.info(
+        "linkedin keywords=%s cards=%d candidates=%d fetched=%d deferred=%d",
+        keywords[:MAX_KEYWORDS],
+        len(cards),
+        len(candidates),
+        fetched,
+        deferred,
+    )
     return postings

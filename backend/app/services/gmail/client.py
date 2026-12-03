@@ -11,8 +11,11 @@ import httpx
 from selectolax.lexbor import LexborHTMLParser
 
 API = "https://gmail.googleapis.com/gmail/v1/users/me"
-_RECOMMENDATIONS = re.compile(r"^\s*(top jobs looking for your skills|jobs you may (be interested in|like)|similar jobs|"
-                              r"more jobs for you|recommended jobs( for you)?)\s*$", re.I | re.M)
+_RECOMMENDATIONS = re.compile(
+    r"^\s*(top jobs looking for your skills|jobs you may (be interested in|like)|similar jobs|"
+    r"more jobs for you|recommended jobs( for you)?)\s*$",
+    re.I | re.M,
+)
 _RATE_LIMITED = re.compile(r"rateLimitExceeded|userRateLimitExceeded|Quota exceeded", re.I)
 
 
@@ -79,9 +82,14 @@ def parse_message(m: dict) -> Mail:
     name, addr = parseaddr(headers.get("from", ""))
     received = datetime.fromtimestamp(int(m.get("internalDate", "0")) / 1000, UTC)
     return Mail(
-        id=m["id"], thread_id=m.get("threadId", ""), sender_name=name.strip().strip('"'), sender_email=addr.lower(),
-        subject=" ".join(headers.get("subject", "").split()), text=_body(m.get("payload") or {}),
-        received_at=received, labels=m.get("labelIds", []),
+        id=m["id"],
+        thread_id=m.get("threadId", ""),
+        sender_name=name.strip().strip('"'),
+        sender_email=addr.lower(),
+        subject=" ".join(headers.get("subject", "").split()),
+        text=_body(m.get("payload") or {}),
+        received_at=received,
+        labels=m.get("labelIds", []),
     )
 
 
@@ -136,8 +144,9 @@ class Gmail:
             return labels[name]
         if "/" in name:
             await self.label_id(name.rsplit("/", 1)[0])  # Gmail shows "A/B" nested only when "A" exists
-        created = await self._req("POST", "/labels", json={
-            "name": name, "labelListVisibility": "labelShow", "messageListVisibility": "show"})
+        created = await self._req(
+            "POST", "/labels", json={"name": name, "labelListVisibility": "labelShow", "messageListVisibility": "show"}
+        )
         labels[name] = created["id"]
         return created["id"]
 

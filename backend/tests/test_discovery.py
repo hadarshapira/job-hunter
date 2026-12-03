@@ -12,21 +12,27 @@ from app.services.filters import location_decision, title_matches
 from tests.conftest import new_client, signup
 
 TLV, HAIFA, RAMAT_GAN, BEER_SHEVA = (32.0853, 34.7818), (32.7940, 34.9896), (32.0684, 34.8248), (31.2518, 34.7913)
-PLACES = {"tel aviv, israel": TLV, "tel aviv-yafo, israel": TLV, "haifa, israel": HAIFA,
-          "ramat gan, israel": RAMAT_GAN, "beer sheva, israel": BEER_SHEVA}
+PLACES = {
+    "tel aviv, israel": TLV,
+    "tel aviv-yafo, israel": TLV,
+    "haifa, israel": HAIFA,
+    "ramat gan, israel": RAMAT_GAN,
+    "beer sheva, israel": BEER_SHEVA,
+}
 
 
 # ---------- filters ----------
+
 
 @pytest.mark.parametrize(
     "title,ok",
     [
         ("Senior Data Engineer", True),
-        ("Engineer, Data Platform", True),           # word order doesn't matter
+        ("Engineer, Data Platform", True),  # word order doesn't matter
         ("Big Data Engineer (Spark)", True),
-        ("Junior Data Engineer", False),             # excluded word
+        ("Junior Data Engineer", False),  # excluded word
         ("Data Engineering Intern", False),
-        ("Senior Backend Engineer", False),          # no matching phrase
+        ("Senior Backend Engineer", False),  # no matching phrase
         ("Data Analyst", False),
     ],
 )
@@ -41,27 +47,37 @@ def test_senior_only():
 
 
 def make_settings(**kw) -> UserSettings:
-    base = {"user_id": 1, "work_modes": ["onsite", "hybrid", "remote"], "max_km_onsite": 25, "max_km_hybrid": 40,
-                "home_lat": TLV[0], "home_lon": TLV[1], "title_keywords": ["data engineer"], "exclude_keywords": [], "senior_only": False}
+    base = {
+        "user_id": 1,
+        "work_modes": ["onsite", "hybrid", "remote"],
+        "max_km_onsite": 25,
+        "max_km_hybrid": 40,
+        "home_lat": TLV[0],
+        "home_lon": TLV[1],
+        "title_keywords": ["data engineer"],
+        "exclude_keywords": [],
+        "senior_only": False,
+    }
     return UserSettings(**{**base, **kw})
 
 
 def test_location_rules():
     s = make_settings()
     assert location_decision(s, "onsite", 10).ok
-    assert not location_decision(s, "onsite", 30).ok           # over on-site limit
-    assert location_decision(s, "hybrid", 30).ok               # hybrid limit is higher
-    assert location_decision(s, "remote", 300).ok              # remote: distance doesn't matter
-    assert location_decision(s, "unknown", 35).ok              # unknown uses the larger limit
+    assert not location_decision(s, "onsite", 30).ok  # over on-site limit
+    assert location_decision(s, "hybrid", 30).ok  # hybrid limit is higher
+    assert location_decision(s, "remote", 300).ok  # remote: distance doesn't matter
+    assert location_decision(s, "unknown", 35).ok  # unknown uses the larger limit
     assert location_decision(s, "onsite", None).reason == "distance unknown"
     only_remote = make_settings(work_modes=["remote"])
     assert not location_decision(only_remote, "hybrid", 5).ok
     assert not location_decision(only_remote, "unknown", 5).ok
     no_home = make_settings(home_lat=None, home_lon=None)
-    assert location_decision(no_home, "onsite", 100).ok        # no home set yet: don't filter by distance
+    assert location_decision(no_home, "onsite", 100).ok  # no home set yet: don't filter by distance
 
 
 # ---------- geo ----------
+
 
 def test_places():
     assert geo.normalize_place("Tel Aviv-Yafo, Tel Aviv District, Israel; New York") == "tel aviv-yafo, israel"
@@ -88,30 +104,96 @@ async def test_geocode_is_cached(maker):
 
 # ---------- collectors ----------
 
-GH_BOARD = {"jobs": [
-    {"id": 1, "title": "Senior Data Engineer", "location": {"name": "Tel Aviv, Israel"}, "absolute_url": "https://gh/1",
-     "content": "&lt;p&gt;" + "Spark pipelines. " * 20 + "&lt;/p&gt;", "first_published": "2026-11-10T00:00:00Z"},
-    {"id": 2, "title": "Data Engineer", "location": {"name": "Haifa, Israel"}, "absolute_url": "https://gh/2",
-     "content": "On-site role. " * 20},
-    {"id": 3, "title": "Senior Data Engineer", "location": {"name": "New York, NY"}, "absolute_url": "https://gh/3",
-     "content": "US role. " * 30},
-    {"id": 4, "title": "Product Manager", "location": {"name": "Tel Aviv, Israel"}, "absolute_url": "https://gh/4",
-     "content": "Not data. " * 30},
-]}
-LEVER_BOARD = [{"id": "aaa", "text": "Data Platform Engineer", "categories": {"location": "Ramat Gan, Israel"},
-                "workplaceType": "hybrid", "descriptionPlain": "Kafka and Airflow. " * 20, "lists": [],
-                "hostedUrl": "https://lever/aaa", "createdAt": 1793000000000}]
-ASHBY_BOARD = {"jobs": [{"id": "bbb", "title": "Senior Data Engineer", "location": "Beer Sheva, Israel",
-                         "workplaceType": "Remote", "descriptionPlain": "Remote in Israel. " * 20, "jobUrl": "https://ashby/bbb"}]}
-JSEARCH = {"status": "OK", "data": {"jobs": [
-    {"job_id": "js1", "job_title": "Senior Data Engineer", "employer_name": "Similarweb", "job_city": "Tel Aviv-Yafo",
-     "job_country": "IL", "job_description": "Build data pipelines. " * 20, "job_apply_link": "https://li/1",
-     "job_latitude": TLV[0], "job_longitude": TLV[1], "job_is_remote": False, "job_publisher": "LinkedIn",
-     "job_posted_at_timestamp": 1794700000},
-    {"job_id": "js2", "job_title": "Senior Data Engineer", "employer_name": "Acme", "job_city": "Haifa",
-     "job_country": "IL", "job_description": "Hybrid role in Haifa. " * 20, "job_apply_link": "https://li/2",
-     "job_latitude": HAIFA[0], "job_longitude": HAIFA[1], "job_publisher": "Indeed"},
-]}}
+GH_BOARD = {
+    "jobs": [
+        {
+            "id": 1,
+            "title": "Senior Data Engineer",
+            "location": {"name": "Tel Aviv, Israel"},
+            "absolute_url": "https://gh/1",
+            "content": "&lt;p&gt;" + "Spark pipelines. " * 20 + "&lt;/p&gt;",
+            "first_published": "2026-11-10T00:00:00Z",
+        },
+        {
+            "id": 2,
+            "title": "Data Engineer",
+            "location": {"name": "Haifa, Israel"},
+            "absolute_url": "https://gh/2",
+            "content": "On-site role. " * 20,
+        },
+        {
+            "id": 3,
+            "title": "Senior Data Engineer",
+            "location": {"name": "New York, NY"},
+            "absolute_url": "https://gh/3",
+            "content": "US role. " * 30,
+        },
+        {
+            "id": 4,
+            "title": "Product Manager",
+            "location": {"name": "Tel Aviv, Israel"},
+            "absolute_url": "https://gh/4",
+            "content": "Not data. " * 30,
+        },
+    ]
+}
+LEVER_BOARD = [
+    {
+        "id": "aaa",
+        "text": "Data Platform Engineer",
+        "categories": {"location": "Ramat Gan, Israel"},
+        "workplaceType": "hybrid",
+        "descriptionPlain": "Kafka and Airflow. " * 20,
+        "lists": [],
+        "hostedUrl": "https://lever/aaa",
+        "createdAt": 1793000000000,
+    }
+]
+ASHBY_BOARD = {
+    "jobs": [
+        {
+            "id": "bbb",
+            "title": "Senior Data Engineer",
+            "location": "Beer Sheva, Israel",
+            "workplaceType": "Remote",
+            "descriptionPlain": "Remote in Israel. " * 20,
+            "jobUrl": "https://ashby/bbb",
+        }
+    ]
+}
+JSEARCH = {
+    "status": "OK",
+    "data": {
+        "jobs": [
+            {
+                "job_id": "js1",
+                "job_title": "Senior Data Engineer",
+                "employer_name": "Similarweb",
+                "job_city": "Tel Aviv-Yafo",
+                "job_country": "IL",
+                "job_description": "Build data pipelines. " * 20,
+                "job_apply_link": "https://li/1",
+                "job_latitude": TLV[0],
+                "job_longitude": TLV[1],
+                "job_is_remote": False,
+                "job_publisher": "LinkedIn",
+                "job_posted_at_timestamp": 1794700000,
+            },
+            {
+                "job_id": "js2",
+                "job_title": "Senior Data Engineer",
+                "employer_name": "Acme",
+                "job_city": "Haifa",
+                "job_country": "IL",
+                "job_description": "Hybrid role in Haifa. " * 20,
+                "job_apply_link": "https://li/2",
+                "job_latitude": HAIFA[0],
+                "job_longitude": HAIFA[1],
+                "job_publisher": "Indeed",
+            },
+        ]
+    },
+}
 
 
 class FakeWeb:
@@ -176,14 +258,22 @@ def test_board_from_url():
     "city,country,lat,expect_loc,expect_lat",
     [
         ("Tel Aviv-Yafo", "US", 32.08, "Tel Aviv-Yafo, Israel", 32.08),  # wrong country code, right coordinates
-        ("Herzliya", "US", 38.9, "Herzliya, Israel", None),               # wrong coordinates: dropped, geocode instead
-        ("פתח תקווה", "IL", 32.09, "פתח תקווה, Israel", 32.09),           # Hebrew city
-        ("Austin", "US", 30.27, "Austin, US", 30.27),                      # really abroad
+        ("Herzliya", "US", 38.9, "Herzliya, Israel", None),  # wrong coordinates: dropped, geocode instead
+        ("פתח תקווה", "IL", 32.09, "פתח תקווה, Israel", 32.09),  # Hebrew city
+        ("Austin", "US", 30.27, "Austin, US", 30.27),  # really abroad
     ],
 )
 def test_jsearch_country_quirk(city, country, lat, expect_loc, expect_lat):
-    p = jsearch.to_posting({"job_id": "x", "job_title": "Data Engineer", "job_city": city, "job_country": country,
-                            "job_latitude": lat, "job_longitude": 34.8 if lat < 34 else -97.7})
+    p = jsearch.to_posting(
+        {
+            "job_id": "x",
+            "job_title": "Data Engineer",
+            "job_city": city,
+            "job_country": country,
+            "job_latitude": lat,
+            "job_longitude": 34.8 if lat < 34 else -97.7,
+        }
+    )
     assert p.job.location == expect_loc and p.lat == expect_lat
     assert geo.in_israel(p.job.location, p.country) is (country == "IL" or "Israel" in expect_loc)
 
@@ -215,33 +305,49 @@ async def test_jsearch_cache_and_quota(maker, jsearch_key):
 
 # ---------- full collection ----------
 
+
 async def seed(maker, home=TLV, **settings):
     async with maker() as s:
         u = User(email=f"user{settings.pop('n', 1)}@example.com", name="")
         s.add(u)
         await s.flush()
-        s.add(UserSettings(user_id=u.id, home_label="Tel Aviv", home_lat=home[0] if home else None,
-                           home_lon=home[1] if home else None, **settings))
+        s.add(
+            UserSettings(
+                user_id=u.id,
+                home_label="Tel Aviv",
+                home_lat=home[0] if home else None,
+                home_lon=home[1] if home else None,
+                **settings,
+            )
+        )
         await s.commit()
         return u.id
 
 
 async def add_companies(maker):
     async with maker() as s:
-        s.add_all([Company(ats="greenhouse", slug="acme", name="Acme"), Company(ats="lever", slug="leverco", name="LeverCo"),
-                   Company(ats="ashby", slug="ashbyco", name="AshbyCo"), Company(ats="greenhouse", slug="gone", name="Gone")])
+        s.add_all(
+            [
+                Company(ats="greenhouse", slug="acme", name="Acme"),
+                Company(ats="lever", slug="leverco", name="LeverCo"),
+                Company(ats="ashby", slug="ashbyco", name="AshbyCo"),
+                Company(ats="greenhouse", slug="gone", name="Gone"),
+            ]
+        )
         await s.commit()
 
 
 async def titles_for(maker, uid):
     async with maker() as s:
-        rows = (await s.execute(select(Job.company, Job.title, Job.distance_km, Job.status).where(Job.user_id == uid))).all()
+        rows = (
+            await s.execute(select(Job.company, Job.title, Job.distance_km, Job.status).where(Job.user_id == uid))
+        ).all()
     return {(r.company, r.title): (r.distance_km, r.status) for r in rows}
 
 
 async def test_collect_filters_per_user_and_never_duplicates(maker, fast_geo, jsearch_key):
     await add_companies(maker)
-    near = await seed(maker, n=1, max_km_onsite=25, max_km_hybrid=40)                      # Tel Aviv, close jobs only
+    near = await seed(maker, n=1, max_km_onsite=25, max_km_hybrid=40)  # Tel Aviv, close jobs only
     remote_only = await seed(maker, n=2, work_modes=["remote"])
     web = FakeWeb()
 
@@ -250,10 +356,10 @@ async def test_collect_filters_per_user_and_never_duplicates(maker, fast_geo, js
 
     jobs = await titles_for(maker, near)
     assert set(jobs) == {
-        ("Acme", "Senior Data Engineer"),         # Tel Aviv, 0 km
-        ("LeverCo", "Data Platform Engineer"),    # Ramat Gan ~4 km, hybrid
-        ("AshbyCo", "Senior Data Engineer"),      # Beer Sheva, but remote
-        ("Similarweb", "Senior Data Engineer"),   # JSearch, Tel Aviv
+        ("Acme", "Senior Data Engineer"),  # Tel Aviv, 0 km
+        ("LeverCo", "Data Platform Engineer"),  # Ramat Gan ~4 km, hybrid
+        ("AshbyCo", "Senior Data Engineer"),  # Beer Sheva, but remote
+        ("Similarweb", "Senior Data Engineer"),  # JSearch, Tel Aviv
     }, "Haifa jobs (80+ km), the New York job and the PM job must be filtered out"
     assert jobs[("LeverCo", "Data Platform Engineer")][0] < 10
     assert all(status == "new" for _, status in jobs.values())
@@ -277,8 +383,16 @@ async def test_collect_skips_jobs_already_saved_from_a_link(maker, fast_geo, jse
     async with maker() as s:
         from app.services.dedup import dedup_key
 
-        s.add(Job(user_id=uid, title="Senior Data Engineer", company="Similarweb", location="Tel Aviv-Yafo, IL",
-                  dedup_key=dedup_key("Senior Data Engineer", "Similarweb", "Tel Aviv-Yafo, IL"), status="applied"))
+        s.add(
+            Job(
+                user_id=uid,
+                title="Senior Data Engineer",
+                company="Similarweb",
+                location="Tel Aviv-Yafo, IL",
+                dedup_key=dedup_key("Senior Data Engineer", "Similarweb", "Tel Aviv-Yafo, IL"),
+                status="applied",
+            )
+        )
         await s.commit()
     async with FakeWeb().client() as c:
         await ingest.collect(maker, client=c)
@@ -292,26 +406,56 @@ def test_company_names_normalize():
     assert company_key("Wix.com, Inc.") == company_key("Wix") == "wix"
     assert company_key("CaliAlfa (Previously Alfabet)") == "calialfa"
     assert company_key("Check Point Software Technologies Ltd.") == "check point software"
-    assert loose_key("Data Engineer - AI Core Data", "Wix.com, Inc.") == loose_key("Data Engineer – AI Core Data", "Wix")
+    assert loose_key("Data Engineer - AI Core Data", "Wix.com, Inc.") == loose_key(
+        "Data Engineer – AI Core Data", "Wix"
+    )
 
 
 async def test_same_job_with_city_in_hebrew_is_merged(maker, fast_geo, jsearch_key, monkeypatch):
     dup = [
-        {"job_id": "w1", "job_title": "Data Engineer - AI Core Data", "employer_name": "Wix", "job_city": "Tel Aviv-Yafo",
-         "job_country": "US", "job_description": "x " * 200, "job_latitude": 32.08, "job_longitude": 34.78},
-        {"job_id": "w2", "job_title": "Data Engineer - AI Core Data", "employer_name": "Wix.com, Inc.",
-         "job_city": "תל אביב -יפו", "job_country": "IL", "job_description": "x " * 200,
-         "job_latitude": 32.09, "job_longitude": 34.79},
-        {"job_id": "w3", "job_title": "Data Engineer - AI Core Data", "employer_name": "Wix", "job_city": "Haifa",
-         "job_country": "IL", "job_description": "x " * 200, "job_latitude": HAIFA[0], "job_longitude": HAIFA[1]},
+        {
+            "job_id": "w1",
+            "job_title": "Data Engineer - AI Core Data",
+            "employer_name": "Wix",
+            "job_city": "Tel Aviv-Yafo",
+            "job_country": "US",
+            "job_description": "x " * 200,
+            "job_latitude": 32.08,
+            "job_longitude": 34.78,
+        },
+        {
+            "job_id": "w2",
+            "job_title": "Data Engineer - AI Core Data",
+            "employer_name": "Wix.com, Inc.",
+            "job_city": "תל אביב -יפו",
+            "job_country": "IL",
+            "job_description": "x " * 200,
+            "job_latitude": 32.09,
+            "job_longitude": 34.79,
+        },
+        {
+            "job_id": "w3",
+            "job_title": "Data Engineer - AI Core Data",
+            "employer_name": "Wix",
+            "job_city": "Haifa",
+            "job_country": "IL",
+            "job_description": "x " * 200,
+            "job_latitude": HAIFA[0],
+            "job_longitude": HAIFA[1],
+        },
     ]
     monkeypatch.setitem(JSEARCH["data"], "jobs", dup)
     uid = await seed(maker, home=None)  # no distance limit, so the Haifa office is kept
     async with FakeWeb().client() as c:
         await ingest.collect(maker, client=c)
     async with maker() as s:
-        rows = (await s.execute(select(Job.location).where(Job.user_id == uid, Job.company.like("Wix%")))).scalars().all()
-    assert sorted(rows) == ["Haifa, Israel", "Tel Aviv-Yafo, Israel"]  # Tel Aviv twice -> once; Haifa is a different office
+        rows = (
+            (await s.execute(select(Job.location).where(Job.user_id == uid, Job.company.like("Wix%")))).scalars().all()
+        )
+    assert sorted(rows) == [
+        "Haifa, Israel",
+        "Tel Aviv-Yafo, Israel",
+    ]  # Tel Aviv twice -> once; Haifa is a different office
 
 
 async def test_without_home_distance_is_not_applied(maker, fast_geo, jsearch_key):
@@ -325,16 +469,25 @@ async def test_without_home_distance_is_not_applied(maker, fast_geo, jsearch_key
 
 # ---------- API ----------
 
+
 async def test_settings_api(authed, monkeypatch):
     async def fake_geocode(session, client, place):
-        return (RAMAT_GAN[0], RAMAT_GAN[1], "Ramat Gan, Tel Aviv District, Israel") if "ramat" in place.lower() else None
+        return (
+            (RAMAT_GAN[0], RAMAT_GAN[1], "Ramat Gan, Tel Aviv District, Israel") if "ramat" in place.lower() else None
+        )
 
     monkeypatch.setattr(api_discovery, "geocode", fake_geocode)
     s = (await authed.get("/api/settings")).json()
     assert s["work_modes"] == ["onsite", "hybrid", "remote"] and "data engineer" in s["title_keywords"]
 
-    body = {**s, "home_label": "Ramat Gan", "work_modes": ["hybrid", "remote", "bogus"], "max_km_hybrid": 30,
-            "title_keywords": ["Data Engineer", "data engineer", " Big  Data "], "senior_only": True}
+    body = {
+        **s,
+        "home_label": "Ramat Gan",
+        "work_modes": ["hybrid", "remote", "bogus"],
+        "max_km_hybrid": 30,
+        "title_keywords": ["Data Engineer", "data engineer", " Big  Data "],
+        "senior_only": True,
+    }
     out = (await authed.put("/api/settings", json=body)).json()
     assert out["home_lat"] == RAMAT_GAN[0] and out["work_modes"] == ["hybrid", "remote"]
     assert out["title_keywords"] == ["Data Engineer", "Big Data"] and out["senior_only"]
@@ -372,7 +525,7 @@ async def test_companies_api(maker, monkeypatch):
 
         listed = (await b.get("/api/companies")).json()
         assert any(c["name"] == "NewCo" and not c["mine"] for c in listed)  # shared list
-        assert (await b.delete(f"/api/companies/{cid}")).status_code == 404   # only the adder can remove
+        assert (await b.delete(f"/api/companies/{cid}")).status_code == 404  # only the adder can remove
         assert (await a.delete(f"/api/companies/{cid}")).status_code == 204
 
 

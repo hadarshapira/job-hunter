@@ -32,13 +32,13 @@ from app.services.sites.linkedin import GUEST_API, linkedin_job_id
 
 log = logging.getLogger("jobhunter.availability")
 CHECK_STATUSES = (Status.new, Status.saved)
-MAX_LINKEDIN = 15   # LinkedIn jobs checked on "Find jobs now" (it searches LinkedIn right after)
-MAX_OTHER = 150     # other links checked per run
+MAX_LINKEDIN = 15  # LinkedIn jobs checked on "Find jobs now" (it searches LinkedIn right after)
+MAX_OTHER = 150  # other links checked per run
 SWEEP_LINKEDIN = 6  # per user in each 30-minute background sweep
 SWEEP_OTHER = 30
 LINKEDIN_DELAY = (1.0, 2.0)
 LIMIT_WAIT = (8.0, 15.0)  # pause after LinkedIn says "too many requests", then try that job once more
-MAX_LIMITED = 3           # stop asking LinkedIn after this many jobs in a row stay refused
+MAX_LIMITED = 3  # stop asking LinkedIn after this many jobs in a row stay refused
 VIEW_URL = "https://www.linkedin.com/jobs/view/{id}/"
 GONE_HTTP = (404, 410)
 _LINKEDIN_CLOSED = re.compile(r"no longer accepting applications|this job is no longer available", re.I)
@@ -133,15 +133,21 @@ async def check(client: httpx.AsyncClient, job: Job) -> Verdict:
 
 
 async def remove_unavailable(
-    session: AsyncSession, client: httpx.AsyncClient, user_id: int, *,
-    max_linkedin: int = MAX_LINKEDIN, max_other: int = MAX_OTHER,
+    session: AsyncSession,
+    client: httpx.AsyncClient,
+    user_id: int,
+    *,
+    max_linkedin: int = MAX_LINKEDIN,
+    max_other: int = MAX_OTHER,
 ) -> dict:
     """Check this user's unhandled jobs and delete the ones whose posting is gone. Returns a small report."""
-    jobs = (await session.scalars(
-        select(Job)
-        .where(Job.user_id == user_id, Job.status.in_(CHECK_STATUSES), Job.url.is_not(None), Job.url != "")
-        .order_by(Job.checked_at.is_not(None), Job.checked_at, Job.id)  # never / longest ago checked first
-    )).all()
+    jobs = (
+        await session.scalars(
+            select(Job)
+            .where(Job.user_id == user_id, Job.status.in_(CHECK_STATUSES), Job.url.is_not(None), Job.url != "")
+            .order_by(Job.checked_at.is_not(None), Job.checked_at, Job.id)  # never / longest ago checked first
+        )
+    ).all()
     linkedin_jobs = [j for j in jobs if not _board_ref(j) and linkedin_job_id(j.url)][:max_linkedin]
     other_jobs = [j for j in jobs if _board_ref(j) or not linkedin_job_id(j.url)][:max_other]
 
@@ -198,13 +204,14 @@ async def sweep(maker, client: httpx.AsyncClient | None = None) -> dict:
     linkedin_ok = True
     try:
         async with maker() as session:
-            user_ids = (await session.scalars(
-                select(Job.user_id).where(Job.status.in_(CHECK_STATUSES)).distinct()
-            )).all()
+            user_ids = (
+                await session.scalars(select(Job.user_id).where(Job.status.in_(CHECK_STATUSES)).distinct())
+            ).all()
         for uid in user_ids:
             async with maker() as session:
                 report = await remove_unavailable(
-                    session, client, uid, max_linkedin=SWEEP_LINKEDIN if linkedin_ok else 0, max_other=SWEEP_OTHER)
+                    session, client, uid, max_linkedin=SWEEP_LINKEDIN if linkedin_ok else 0, max_other=SWEEP_OTHER
+                )
             linkedin_ok = linkedin_ok and not report["linkedin_limited"]
             result[uid] = {k: report[k] for k in ("checked", "removed")}
     finally:

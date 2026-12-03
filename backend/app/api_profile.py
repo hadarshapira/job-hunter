@@ -74,7 +74,9 @@ async def get_profile(user: User = Depends(current_user), session: AsyncSession 
 
 
 @router.put("/profile", response_model=ProfileOut)
-async def put_profile(body: ProfileIn, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
+async def put_profile(
+    body: ProfileIn, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)
+):
     p = await _profile(session, user.id)
     p.skills = _clean_skills(body.skills)
     p.years_experience = body.years_experience
@@ -119,7 +121,9 @@ async def ai_rematch_job(job_id: int, user: User = Depends(current_user), sessio
     try:
         result = await ai_match.grade(job, profile, s)
     except anthropic.APIError as exc:
-        raise HTTPException(502, f"The AI service didn't answer ({type(exc).__name__}). Try again in a minute.") from exc
+        raise HTTPException(
+            502, f"The AI service didn't answer ({type(exc).__name__}). Try again in a minute."
+        ) from exc
     ai_match.store(job, result)
     matching.apply(job, profile, s)
     await session.commit()

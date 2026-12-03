@@ -63,7 +63,13 @@ def fake_google(info: dict):
     return verify
 
 
-GOOGLE_INFO = {"sub": "1234567890", "email": "Noa@Gmail.com", "email_verified": True, "name": "Noa", "picture": "https://x/p.png"}
+GOOGLE_INFO = {
+    "sub": "1234567890",
+    "email": "Noa@Gmail.com",
+    "email_verified": True,
+    "name": "Noa",
+    "picture": "https://x/p.png",
+}
 
 
 async def test_google_creates_account_then_signs_in(client, monkeypatch):
