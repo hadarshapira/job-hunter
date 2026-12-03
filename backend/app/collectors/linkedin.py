@@ -8,13 +8,14 @@ search and that we haven't read before. Requests are spaced out; if LinkedIn sta
 """
 
 import asyncio
+import contextlib
 import logging
 import random
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from datetime import date as _date
-from datetime import datetime, timedelta, timezone
-from typing import Callable
 
 import httpx
 from selectolax.lexbor import LexborHTMLParser
@@ -64,17 +65,15 @@ def parse_cards(html: str) -> list[Card]:
         if not m:
             continue
 
-        def text(sel: str) -> str:
+        def text(sel: str, node=node) -> str:
             n = node.css_first(sel)
             return " ".join(n.text().split()) if n else ""
 
         when = node.css_first("time")
         posted = None
         if when and (dt := when.attributes.get("datetime")):
-            try:
+            with contextlib.suppress(ValueError):
                 posted = _date.fromisoformat(dt[:10])
-            except ValueError:
-                pass
         cards.append(Card(
             id=m.group(1),
             title=text(".base-search-card__title"),
@@ -154,7 +153,7 @@ async def collect(
     stats["linkedin_title_skip"] = len(cards) - len(candidates)
 
     # Reuse job pages already read (for any user) instead of fetching them again
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     await session.execute(delete(PostingCache).where(PostingCache.fetched_at < now - timedelta(days=CACHE_DAYS)))
     keys = [f"linkedin:{c.id}" for c in candidates]
     known: dict[str, dict] = {}

@@ -6,7 +6,7 @@ no years) is left out and the others are re-weighted.
 """
 
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -167,7 +167,7 @@ def apply(job: Job, profile: UserProfile | None, s: UserSettings | None) -> None
     result = score_job(job, profile, s)
     job.match = result
     job.match_score = result["score"] if result else None
-    job.match_at = datetime.now(timezone.utc) if result else None
+    job.match_at = datetime.now(UTC) if result else None
     if job.ai_match:
         current = ai_match.is_current(job, profile, s)
         if current:

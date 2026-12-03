@@ -1,5 +1,5 @@
 import logging
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
 import httpx
@@ -54,7 +54,7 @@ def _apply_status(job: Job, new: Status) -> None:
     job.status = new
     job.events.append(Event(kind="status", text=f"{old} → {new}"))
     if new == Status.applied and not job.applied_at:
-        job.applied_at = datetime.now(timezone.utc)
+        job.applied_at = datetime.now(UTC)
         if not job.follow_up_on:
             job.follow_up_on = date.today() + timedelta(days=FOLLOW_UP_DAYS)
     if new in RESPONDED | {Status.ghosted, Status.archived}:
@@ -193,7 +193,7 @@ async def import_job(body: ImportRequest, user: User = Depends(current_user), se
     try:
         parsed = await fetch_and_parse(url)
     except httpx.HTTPError as exc:
-        raise HTTPException(422, f"Could not fetch that page: {exc.__class__.__name__}")
+        raise HTTPException(422, f"Could not fetch that page: {exc.__class__.__name__}") from exc
 
     key = dedup_key(parsed.title, parsed.company, parsed.location)
     if parsed.complete and parsed.company:
@@ -241,7 +241,7 @@ async def reimport_job(job_id: int, user: User = Depends(current_user), session:
     try:
         parsed = await fetch_and_parse(job.url)
     except httpx.HTTPError as exc:
-        raise HTTPException(422, f"Could not fetch that page: {exc.__class__.__name__}")
+        raise HTTPException(422, f"Could not fetch that page: {exc.__class__.__name__}") from exc
     changed = []
     for field in ("title", "company", "location", "description", "salary", "posted_at"):
         new = getattr(parsed, field)
@@ -255,7 +255,7 @@ async def reimport_job(job_id: int, user: User = Depends(current_user), session:
     job.dedup_key = dedup_key(job.title, job.company, job.location)
     await matching.apply_one(session, job)
     job.events.append(Event(kind="note", text="Re-imported: " + (", ".join(changed) + " updated" if changed else "no changes")))
-    job.updated_at = datetime.now(timezone.utc)
+    job.updated_at = datetime.now(UTC)
     await session.commit()
     _log_issues(job.url, parsed)
     return ImportResult(job=await _load(session, user, job_id), complete=parsed.complete)
@@ -281,7 +281,7 @@ async def update_job(
         _apply_status(job, Status(new_status))
     if {"title", "description", "work_mode"} & changes.keys():
         await matching.apply_one(session, job)
-    job.updated_at = datetime.now(timezone.utc)
+    job.updated_at = datetime.now(UTC)
     await session.commit()
     return await _load(session, user, job_id)
 
@@ -292,7 +292,7 @@ async def add_note(
 ):
     job = await _load(session, user, job_id)
     job.events.append(Event(kind="note", text=body.text.strip()))
-    job.updated_at = datetime.now(timezone.utc)
+    job.updated_at = datetime.now(UTC)
     await session.commit()
     return await _load(session, user, job_id)
 

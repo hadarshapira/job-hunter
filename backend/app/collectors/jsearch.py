@@ -5,7 +5,7 @@ all users (SearchCache), and requests stop when the remaining quota gets low.
 """
 
 import logging
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -52,7 +52,7 @@ def to_posting(j: dict) -> Posting:
     mode = WorkMode.remote if j.get("job_is_remote") else guess_work_mode(j.get("job_title", ""), location, description)
     posted = None
     if ts := j.get("job_posted_at_timestamp"):
-        posted = datetime.fromtimestamp(ts, tz=timezone.utc).date()
+        posted = datetime.fromtimestamp(ts, tz=UTC).date()
     elif dt := j.get("job_posted_at_datetime_utc"):
         posted = date.fromisoformat(dt[:10])
     return Posting(
@@ -80,9 +80,9 @@ async def search(session: AsyncSession, client: httpx.AsyncClient, query: str, *
     settings = get_settings()
     key = query.strip().lower()
     cached = await session.get(SearchCache, key)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if cached and not force:
-        age = now - cached.fetched_at.replace(tzinfo=cached.fetched_at.tzinfo or timezone.utc)
+        age = now - cached.fetched_at.replace(tzinfo=cached.fetched_at.tzinfo or UTC)
         if age < timedelta(hours=settings.jsearch_cache_hours):
             return [to_posting(j) for j in cached.results]
     if not settings.jsearch_api_key:

@@ -1,6 +1,6 @@
 """Settings, company boards and job collection endpoints."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -142,10 +142,10 @@ async def add_company(body: CompanyIn, user: User = Depends(current_user), sessi
         async with httpx.AsyncClient(timeout=20, headers={"User-Agent": USER_AGENT}) as client:
             postings = await boards.fetch_board(client, company)
     except httpx.HTTPError:
-        raise HTTPException(422, f"Couldn't read the {ats.title()} board '{slug}'. Check the link.")
+        raise HTTPException(422, f"Couldn't read the {ats.title()} board '{slug}'. Check the link.") from None
     if not body.name and postings:
         company.name = postings[0].job.company or company.name
-    company.last_ok_at = datetime.now(timezone.utc)
+    company.last_ok_at = datetime.now(UTC)
     session.add(company)
     await session.commit()
     return CompanyOut(id=company.id, ats=ats, slug=slug, name=company.name, mine=True, ok=True, last_error="")
@@ -190,7 +190,7 @@ async def collect_status(user: User = Depends(current_user), session: AsyncSessi
 
 
 def _age(ts: datetime) -> timedelta:
-    return datetime.now(timezone.utc) - (ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc))
+    return datetime.now(UTC) - (ts if ts.tzinfo else ts.replace(tzinfo=UTC))
 
 
 async def _run_for(user_id: int) -> None:

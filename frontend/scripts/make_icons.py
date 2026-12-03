@@ -46,7 +46,7 @@ def render(size: int, rounded: bool) -> bytes:
             fga /= ss * ss
             mix = fga / bga if bga else 0
             rgb = [round(BG[k] * (1 - mix) + FG[k] * mix) for k in range(3)]
-            row += bytes(rgb + [round(bga * 255)])
+            row += bytes([*rgb, round(bga * 255)])
         rows.append(bytes(row))
     raw = zlib.compress(b"".join(rows), 9)
 

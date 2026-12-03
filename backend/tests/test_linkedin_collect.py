@@ -8,7 +8,7 @@ from app.collectors import linkedin
 from app.models import Job
 from app.services import geo, ingest
 from app.services.filters import title_matches
-from tests.test_discovery import PLACES, TLV, seed
+from tests.test_discovery import PLACES, seed
 
 
 def card(job_id: str, title: str, company: str, location: str, posted: str = "2026-11-14") -> str:

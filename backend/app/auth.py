@@ -2,7 +2,7 @@
 
 import asyncio
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
@@ -59,7 +59,7 @@ async def current_user(
     try:
         data = _serializer(settings).loads(token, max_age=settings.session_days * 86400)
     except (BadSignature, SignatureExpired):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Session expired")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Session expired") from None
     uid = data.get("uid") if isinstance(data, dict) else None  # old single-user cookies have no uid
     user = await session.get(User, uid) if isinstance(uid, int) else None
     if not user:
@@ -68,7 +68,7 @@ async def current_user(
 
 
 async def _start_session(user: User, response: Response, session: AsyncSession, settings: Settings) -> UserOut:
-    user.last_login_at = datetime.now(timezone.utc)
+    user.last_login_at = datetime.now(UTC)
     await session.commit()
     response.set_cookie(
         COOKIE,
@@ -155,7 +155,7 @@ async def google_login(
     try:
         info = await asyncio.to_thread(verify_google_token, body.credential, settings.google_client_id)
     except ValueError:
-        raise _fail(request, "Google sign-in failed, please try again")
+        raise _fail(request, "Google sign-in failed, please try again") from None
     if not info.get("email") or not info.get("email_verified"):
         raise _fail(request, "Your Google account has no verified email")
 

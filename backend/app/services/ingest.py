@@ -2,14 +2,13 @@
 
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.collectors import Posting
-from app.collectors import boards, jsearch, linkedin
+from app.collectors import Posting, boards, jsearch, linkedin
 from app.models import COLLECT_SOURCES, CollectionRun, Company, Event, Job, Status, User, UserProfile, UserSettings
 from app.services import agencies, availability, matching
 from app.services.dedup import dedup_key, loose_key
@@ -78,7 +77,7 @@ async def _gather_postings(
         async with sem:
             try:
                 result = await boards.fetch_board(client, c)
-                c.last_ok_at, c.last_error = datetime.now(timezone.utc), ""
+                c.last_ok_at, c.last_error = datetime.now(UTC), ""
                 return result
             except (httpx.HTTPError, ValueError) as e:
                 c.last_error = f"{e.__class__.__name__}: {str(e)[:200]}"
@@ -259,7 +258,7 @@ async def collect(
                 if s.user_id in closed:
                     run.stats["closed"] = closed[s.user_id]
                 run.added, run.seen, run.errors = added, len(postings), "\n".join(errors)
-                run.finished_at = datetime.now(timezone.utc)
+                run.finished_at = datetime.now(UTC)
                 result[s.user_id] = added
             await session.commit()
     finally:

@@ -1,4 +1,3 @@
-import pytest
 
 from app.models import Job, UserProfile, UserSettings
 from app.services import matching
@@ -70,7 +69,7 @@ def test_years():
 
 
 def make_job(**kw) -> Job:
-    base = dict(user_id=1, title="Senior Data Engineer", description=JOB, work_mode="hybrid", distance_km=12.0)
+    base = {"user_id": 1, "title": "Senior Data Engineer", "description": JOB, "work_mode": "hybrid", "distance_km": 12.0}
     return Job(**{**base, **kw})
 
 

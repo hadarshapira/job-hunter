@@ -7,6 +7,7 @@ a day; company boards are fetched both times.
 """
 
 import logging
+from typing import ClassVar
 from zoneinfo import ZoneInfo
 
 from arq import cron
@@ -39,7 +40,7 @@ async def gmail_sync_all(ctx) -> dict:
 class WorkerSettings:
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
     timezone = ZoneInfo("Asia/Jerusalem")
-    cron_jobs = [
+    cron_jobs: ClassVar[list] = [
         cron(collect_all, hour={7, 15}, minute=0, timeout=1800, unique=True),
         # Job emails every 5 minutes (each check re-reads the last 24 hours of the Inbox, read or unread)
         cron(gmail_sync_all, minute=set(range(0, 60, 5)), timeout=240, unique=True),
@@ -48,4 +49,4 @@ class WorkerSettings:
         # Remove jobs whose posting closed, a few per user each time (Find jobs now checks more)
         cron(remove_closed_all, minute={20, 50}, timeout=900, unique=True),
     ]
-    functions = [collect_all, gmail_sync_all, ai_grade_pending, remove_closed_all]
+    functions: ClassVar[list] = [collect_all, gmail_sync_all, ai_grade_pending, remove_closed_all]

@@ -4,7 +4,7 @@ import asyncio
 import base64
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from email.utils import parseaddr
 
 import httpx
@@ -77,7 +77,7 @@ def _body(payload: dict) -> str:
 def parse_message(m: dict) -> Mail:
     headers = {h["name"].lower(): h["value"] for h in (m.get("payload") or {}).get("headers", [])}
     name, addr = parseaddr(headers.get("from", ""))
-    received = datetime.fromtimestamp(int(m.get("internalDate", "0")) / 1000, timezone.utc)
+    received = datetime.fromtimestamp(int(m.get("internalDate", "0")) / 1000, UTC)
     return Mail(
         id=m["id"], thread_id=m.get("threadId", ""), sender_name=name.strip().strip('"'), sender_email=addr.lower(),
         subject=" ".join(headers.get("subject", "").split()), text=_body(m.get("payload") or {}),

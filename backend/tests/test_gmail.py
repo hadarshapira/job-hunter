@@ -2,7 +2,7 @@
 
 import base64
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlparse
 
 import httpx
@@ -74,7 +74,7 @@ def test_job_alert_senders_ignored():
 
 def _mail(subject: str, text: str, name: str = "", addr: str = "no-reply@greenhouse.io") -> Mail:
     return Mail(id="m", thread_id="t", sender_name=name, sender_email=addr, subject=subject, text=text,
-                received_at=datetime.now(timezone.utc), labels=["INBOX"])
+                received_at=datetime.now(UTC), labels=["INBOX"])
 
 
 @pytest.mark.parametrize("mail,company,title", [
@@ -110,7 +110,7 @@ class FakeGoogle:
 
     def add(self, mid, subject, text, sender="Wix Careers <no-reply@greenhouse.io>", minutes_ago=0, thread=None,
             labels=("INBOX",), html=None):
-        when = datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)
+        when = datetime.now(UTC) - timedelta(minutes=minutes_ago)
         self.inbox[mid] = {
             "id": mid, "threadId": thread or f"t{mid}", "labelIds": list(labels), "internalDate": str(int(when.timestamp() * 1000)),
             "payload": {"mimeType": "multipart/alternative",
@@ -286,7 +286,7 @@ async def test_failed_checks_dont_skip_mail(authed, maker, google):
     await authed.post("/api/gmail/sync")
     async with maker() as s:
         acc = (await s.scalars(select(GmailAccount))).one()
-        acc.last_sync_at = datetime.now(timezone.utc) - timedelta(days=3)
+        acc.last_sync_at = datetime.now(UTC) - timedelta(days=3)
         await s.commit()
     google.down = True
     r = (await authed.post("/api/gmail/sync")).json()

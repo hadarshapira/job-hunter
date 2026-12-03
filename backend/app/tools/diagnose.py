@@ -10,6 +10,7 @@ Prints which extractor handled it, the parsed fields and the quality issues.
 import argparse
 import asyncio
 import json
+from pathlib import Path
 
 import httpx
 
@@ -27,8 +28,7 @@ async def main() -> None:
         if args.save:
             raw = await client.get(args.url)
             path = f"/tmp/{args.save}.html"
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(raw.text)
+            await asyncio.to_thread(Path(path).write_text, raw.text, encoding="utf-8")
             print(f"saved {len(raw.text)} chars to {path}")
 
     print(json.dumps(

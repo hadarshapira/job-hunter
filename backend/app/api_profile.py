@@ -1,6 +1,6 @@
 """The user's profile (CV, skills, years) and job match grades."""
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 import anthropic
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -95,10 +95,10 @@ async def upload_cv(
     try:
         text = extract_text(file.filename or "", data)
     except CVError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
     p = await _profile(session, user.id)
     p.cv_text, p.cv_filename = text, (file.filename or "cv")[:255]
-    p.cv_uploaded_at = datetime.now(timezone.utc)
+    p.cv_uploaded_at = datetime.now(UTC)
     p.skills = sk.find_skills(text)
     if p.years_experience is None:
         p.years_experience = sk.cv_years(text, date.today().year)
@@ -119,7 +119,7 @@ async def ai_rematch_job(job_id: int, user: User = Depends(current_user), sessio
     try:
         result = await ai_match.grade(job, profile, s)
     except anthropic.APIError as exc:
-        raise HTTPException(502, f"The AI service didn't answer ({type(exc).__name__}). Try again in a minute.")
+        raise HTTPException(502, f"The AI service didn't answer ({type(exc).__name__}). Try again in a minute.") from exc
     ai_match.store(job, result)
     matching.apply(job, profile, s)
     await session.commit()

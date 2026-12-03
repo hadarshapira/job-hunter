@@ -14,7 +14,7 @@ import asyncio
 import hashlib
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Literal
 
 import anthropic
@@ -178,7 +178,7 @@ async def grade(job: Job, profile: UserProfile, s: UserSettings | None) -> dict:
     """Grade one job and return what's stored in job.ai_match. API errors (network, rate limit,
     bad key) are raised; a refused or unreadable answer is stored as an error instead."""
     key = fingerprint(job, profile, s)
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     try:
         g = await _call(_system(profile, s), _job_text(job))
     except GradeError as exc:
@@ -222,12 +222,12 @@ async def grade_pending(maker: async_sessionmaker, limit: int = RUN_LIMIT) -> di
                 continue
             sem = asyncio.Semaphore(PARALLEL)
 
-            async def one(job: Job):
+            async def one(job: Job, sem=sem, profile=profile, s=s):
                 async with sem:
                     return await grade(job, profile, s)
 
             results = await asyncio.gather(*(one(j) for j in todo), return_exceptions=True)
-            for job, r in zip(todo, results):
+            for job, r in zip(todo, results, strict=True):
                 if isinstance(r, anthropic.AuthenticationError | anthropic.PermissionDeniedError):
                     log.error("ai_match: the Anthropic API key was rejected: %s", r)
                     await session.commit()

@@ -1,7 +1,7 @@
 """Gmail connection and the job emails the app acted on. Everything is scoped to the signed-in user."""
 
 import secrets
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -17,8 +17,8 @@ from app.config import Settings, get_settings
 from app.db import get_session
 from app.models import GmailAccount, GmailMessage, Job, User, UserSettings
 from app.services.gmail import oauth
-from app.services.gmail.client import Gmail
 from app.services.gmail import sync as gsync
+from app.services.gmail.client import Gmail
 
 router = APIRouter(prefix="/api/gmail", tags=["gmail"])
 
@@ -157,7 +157,7 @@ async def callback(request: Request, state: str = "", code: str = "", error: str
     acc.email = profile.get("emailAddress", "")
     acc.refresh_token = oauth.encrypt(settings, tokens["refresh_token"])
     acc.history_id = None  # no longer used: every check searches the Inbox
-    acc.connected_at = datetime.now(timezone.utc)
+    acc.connected_at = datetime.now(UTC)
     acc.last_sync_at = None
     acc.last_error = ""
     session.add(acc)
@@ -241,7 +241,7 @@ async def assign(msg_id: int, body: AssignRequest, user: User = Depends(current_
         try:
             gmail = await gsync.open_gmail(client, settings, acc)
         except oauth.GmailAuthError as e:
-            raise HTTPException(400, str(e))
+            raise HTTPException(400, str(e)) from e
         await gsync.act(session, gmail, acc, msg, job)
     await session.commit()
     return (await _out(session, acc, [msg]))[0]
@@ -260,7 +260,7 @@ async def undo(msg_id: int, user: User = Depends(current_user), session: AsyncSe
             try:
                 gmail = await gsync.open_gmail(client, settings, acc)
             except oauth.GmailAuthError as e:
-                raise HTTPException(400, str(e))
+                raise HTTPException(400, str(e)) from e
         await gsync.undo(session, gmail, msg)
     await session.commit()
     return (await _out(session, acc, [msg]))[0]

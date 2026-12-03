@@ -17,7 +17,7 @@ import asyncio
 import logging
 import random
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import StrEnum
 from urllib.parse import urlparse
 
@@ -147,7 +147,7 @@ async def remove_unavailable(
 
     gone: list[Job] = []
     checked = 0
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     sem = asyncio.Semaphore(6)
 
     async def one(job: Job) -> None:

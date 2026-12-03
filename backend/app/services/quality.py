@@ -29,7 +29,7 @@ MIN_DESCRIPTION = 200
 
 def _is_site_name(name: str) -> bool:
     n = re.sub(r"\.com$", "", (name or "").strip().lower())
-    return n in SITE_NAMES or n.endswith(" careers") and n[:-8] in SITE_NAMES
+    return n in SITE_NAMES or (n.endswith(" careers") and n[:-8] in SITE_NAMES)
 
 
 def clean(job: ParsedJob) -> ParsedJob:

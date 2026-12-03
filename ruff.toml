@@ -1,0 +1,2 @@
+# Python outside backend/ (frontend/scripts) uses the backend ruff settings
+extend = "backend/pyproject.toml"

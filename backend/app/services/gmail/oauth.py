@@ -1,6 +1,7 @@
 """Google OAuth for Gmail: sign-in link, code exchange, token refresh and revoke, token encryption."""
 
 import base64
+import contextlib
 import hashlib
 from urllib.parse import urlencode
 
@@ -77,7 +78,5 @@ async def access_token(client: httpx.AsyncClient, settings: Settings, refresh_to
 
 
 async def revoke(client: httpx.AsyncClient, refresh_token: str) -> None:
-    try:
+    with contextlib.suppress(httpx.HTTPError):  # best effort; the stored token is deleted anyway
         await client.post(REVOKE_URL, data={"token": refresh_token}, timeout=15)
-    except httpx.HTTPError:
-        pass  # best effort; the stored token is deleted anyway

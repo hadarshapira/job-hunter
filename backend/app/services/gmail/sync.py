@@ -9,7 +9,7 @@ count too. Only job emails are stored, and only their sender, subject, date and 
 """
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import httpx
 from sqlalchemy import select
@@ -17,7 +17,16 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
 
 from app.config import Settings, get_settings
-from app.models import DEFAULT_LABEL_APPLIED, DEFAULT_LABEL_REJECTED, Event, GmailAccount, GmailMessage, Job, Status, UserSettings
+from app.models import (
+    DEFAULT_LABEL_APPLIED,
+    DEFAULT_LABEL_REJECTED,
+    Event,
+    GmailAccount,
+    GmailMessage,
+    Job,
+    Status,
+    UserSettings,
+)
 from app.services import matching
 from app.services.dedup import dedup_key
 from app.services.gmail import oauth
@@ -80,7 +89,7 @@ async def _move(gmail: Gmail, msg: GmailMessage, name: str) -> None:
 
 
 def _aware(t: datetime) -> datetime:
-    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+    return t if t.tzinfo else t.replace(tzinfo=UTC)
 
 
 def _sender(mail: Mail) -> str:
@@ -102,7 +111,7 @@ async def act(session: AsyncSession, gmail: Gmail, account: GmailAccount, msg: G
         msg.action = "status_changed" if msg.action != "created_job" else msg.action
     elif msg.action != "created_job":
         msg.action = "no_change"
-    job.updated_at = datetime.now(timezone.utc)
+    job.updated_at = datetime.now(UTC)
     if msg.kind in MOVE_KINDS:
         await _move(gmail, msg, (await kind_labels(session, account.user_id))[msg.kind])
 
@@ -149,7 +158,7 @@ async def sync_account(session: AsyncSession, client: httpx.AsyncClient, setting
         # Which messages to look at: all mail from the last RECHECK hours (emails already handled are
         # skipped below). The first check after connecting goes back LOOKBACK days, and if checks stopped
         # or failed for a while (laptop off, no network) it goes back to the last check that worked.
-        since = datetime.now(timezone.utc) - RECHECK
+        since = datetime.now(UTC) - RECHECK
         if account.last_sync_at is None:
             since = _aware(account.connected_at) - LOOKBACK
         elif _aware(account.last_sync_at) < since:
@@ -176,7 +185,7 @@ async def sync_account(session: AsyncSession, client: httpx.AsyncClient, setting
                 summary["unmatched" if msg.action == "unmatched" else "updated"] += 1
             await session.commit()
         account.last_error = ""
-        account.last_sync_at = datetime.now(timezone.utc)  # only a check that worked moves the window on
+        account.last_sync_at = datetime.now(UTC)  # only a check that worked moves the window on
     except oauth.GmailAuthError as e:
         account.last_error = str(e)
     except httpx.HTTPError as e:
@@ -224,6 +233,6 @@ async def undo(session: AsyncSession, gmail: Gmail | None, msg: GmailMessage) ->
                 if msg.kind == CONFIRMATION:
                     job.applied_at = job.follow_up_on = None
                 job.events.append(Event(kind="status", text=f"{_TO[msg.kind]} → {msg.previous_status} (email undone)"))
-            job.updated_at = datetime.now(timezone.utc)
+            job.updated_at = datetime.now(UTC)
     msg.action = "undone"
     msg.job_id = None

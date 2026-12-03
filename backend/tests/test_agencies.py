@@ -35,7 +35,7 @@ def test_is_agency(company, description, agency):
     assert is_agency(company, description) is agency
 
 
-async def test_collect_skips_agencies_unless_turned_off(maker, fast_geo, jsearch_key, monkeypatch):
+async def test_collect_skips_agencies_unless_turned_off(maker, fast_geo, jsearch_key, monkeypatch):  # noqa: F811 (fixtures)
     data = copy.deepcopy(td.JSEARCH)
     data["data"]["jobs"].append({**data["data"]["jobs"][0], "job_id": "js3", "employer_name": "קבוצת יעל תוכנה",
                                  "job_title": "Senior Data Engineer, DataOps", "job_apply_link": "https://li/3"})

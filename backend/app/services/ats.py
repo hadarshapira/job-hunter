@@ -5,7 +5,7 @@ Supported: Greenhouse (incl. company sites with ?gh_jid=), Lever, Ashby.
 """
 
 import re
-from datetime import date
+from datetime import UTC, date
 from html import unescape
 from urllib.parse import parse_qs, urlparse
 
@@ -21,9 +21,9 @@ _ASHBY = re.compile(r"^/([\w.%-]+)/([0-9a-f-]{36})")
 
 def _date(value) -> date | None:
     if isinstance(value, (int, float)):  # Lever uses epoch milliseconds
-        from datetime import datetime, timezone
+        from datetime import datetime
 
-        return datetime.fromtimestamp(value / 1000, tz=timezone.utc).date()
+        return datetime.fromtimestamp(value / 1000, tz=UTC).date()
     if isinstance(value, str) and len(value) >= 10:
         try:
             return date.fromisoformat(value[:10])

@@ -1,5 +1,4 @@
-import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -42,8 +41,8 @@ def test_senior_only():
 
 
 def make_settings(**kw) -> UserSettings:
-    base = dict(user_id=1, work_modes=["onsite", "hybrid", "remote"], max_km_onsite=25, max_km_hybrid=40,
-                home_lat=TLV[0], home_lon=TLV[1], title_keywords=["data engineer"], exclude_keywords=[], senior_only=False)
+    base = {"user_id": 1, "work_modes": ["onsite", "hybrid", "remote"], "max_km_onsite": 25, "max_km_hybrid": 40,
+                "home_lat": TLV[0], "home_lon": TLV[1], "title_keywords": ["data engineer"], "exclude_keywords": [], "senior_only": False}
     return UserSettings(**{**base, **kw})
 
 
@@ -204,11 +203,11 @@ async def test_jsearch_cache_and_quota(maker, jsearch_key):
         assert await jsearch.quota_remaining(s) == 150
 
         row = await s.get(SearchCache, "data engineer")
-        row.fetched_at = datetime.now(timezone.utc) - timedelta(hours=21)  # stale
+        row.fetched_at = datetime.now(UTC) - timedelta(hours=21)  # stale
         await jsearch.search(s, c, "data engineer")
         assert web.jsearch_calls == 2
 
-        row.quota_remaining, row.fetched_at = 10, datetime.now(timezone.utc) - timedelta(hours=21)
+        row.quota_remaining, row.fetched_at = 10, datetime.now(UTC) - timedelta(hours=21)
         with pytest.raises(jsearch.QuotaLow):
             await jsearch.search(s, c, "data engineer")
         assert web.jsearch_calls == 2
