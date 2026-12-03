@@ -169,6 +169,11 @@ export default function SettingsPage() {
         <section className="card grid gap-3 p-4">
           <h2 className="font-medium">Skip titles with</h2>
           <ChipsInput values={draft.exclude_keywords} onChange={(v) => set('exclude_keywords', v)} placeholder="e.g. junior" />
+          <label className="mt-1 flex items-center gap-2 text-sm">
+            <input type="checkbox" className="h-4 w-4 accent-[var(--primary)]" checked={draft.skip_agencies} onChange={(e) => set('skip_agencies', e.target.checked)} />
+            Skip recruitment agencies (חברות השמה)
+          </label>
+          <p className="-mt-2 text-sm text-muted">Known agencies, companies named “… recruitment” or “גיוס והשמה”, and ads that hide the employer’s name. New agency jobs are removed; ones you saved or applied to stay.</p>
         </section>
 
         <section className="card grid gap-3 p-4">

@@ -117,6 +117,7 @@ class UserSettings(Base):
     title_keywords: Mapped[list] = mapped_column(JSON, default=lambda: list(DEFAULT_TITLES))
     exclude_keywords: Mapped[list] = mapped_column(JSON, default=lambda: list(DEFAULT_EXCLUDE))
     senior_only: Mapped[bool] = mapped_column(Boolean, default=False)
+    skip_agencies: Mapped[bool] = mapped_column(Boolean, default=True)  # leave out recruitment agencies' jobs
     sources: Mapped[list] = mapped_column(JSON, default=lambda: list(COLLECT_SOURCES))
     ai_grading: Mapped[bool] = mapped_column(Boolean, default=False)  # grade jobs with Claude (costs per job)
     gmail_label_applied: Mapped[str] = mapped_column(String(200), default=DEFAULT_LABEL_APPLIED)

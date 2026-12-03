@@ -113,6 +113,7 @@ export interface SearchSettings {
   title_keywords: string[]
   exclude_keywords: string[]
   senior_only: boolean
+  skip_agencies: boolean
   sources: string[]
   ai_grading: boolean
   ai_available: boolean
@@ -129,7 +130,7 @@ export interface CollectStatus {
   jsearch_enabled: boolean
   jsearch_quota_left: number | null
   last_stats: {
-    sources: Record<string, Partial<Record<'found' | 'added' | 'already_have' | 'title' | 'location' | 'duplicate', number>>>
+    sources: Record<string, Partial<Record<'found' | 'added' | 'already_have' | 'title' | 'location' | 'agency' | 'duplicate', number>>>
     linkedin: { linkedin_found?: number; linkedin_title_skip?: number; linkedin_read?: number; linkedin_deferred?: number }
     // Jobs removed because their posting closed (only on "Find jobs now")
     closed?: { checked: number; removed: number; removed_jobs: { title: string; company: string }[]; linkedin_limited: boolean }

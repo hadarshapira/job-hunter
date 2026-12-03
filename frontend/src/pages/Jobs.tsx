@@ -95,6 +95,7 @@ function ClosedReport({ closed }: { closed: NonNullable<NonNullable<CollectStatu
 const SKIP_LABEL: [string, string][] = [
   ['title', 'title not in your list'],
   ['location', 'too far / work mode'],
+  ['agency', 'recruitment agency'],
   ['already_have', 'already in your jobs'],
   ['duplicate', 'same job from another source'],
 ]
