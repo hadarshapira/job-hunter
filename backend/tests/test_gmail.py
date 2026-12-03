@@ -37,6 +37,12 @@ def gmail_secret(monkeypatch):
     ("קיבלנו את מועמדותך", "שלום, קיבלנו את קורות החיים שלך למשרת מהנדס/ת דאטה. ניצור קשר אם יהיה מתאים.", CONFIRMATION),
     ("המועמדות שלך התקבלה במערכת", "היי, תודה על הזמן שהקדשת להגשת מועמדות למשרה. קורות החיים שלך עברו לצוות הגיוס "
      "ובמידה שתהיה התאמה ניצור איתך קשר.", CONFIRMATION),
+    ("Northwind - מועמדותך למשרת Data Engineer במחלקת Technology consulting התקבלה",
+     "שלום רב, אנו שמחים לעדכנך כי מועמדותך למשרת Data Engineer למחלקת Technology consulting התקבלה בהצלחה. "
+     "מועמדותך תיבחן בהתאם לדרישות התפקיד. במידה ותמצא התאמה למשרה, ניצור עמך קשר.", CONFIRMATION),
+    ("תודה ששלחת לנו קורות חיים למשרה Software Engineer",
+     "שלום Alex, קורות החיים שלך למשרת Software Engineer הגיעו אלינו. תודה! אם תהיה התאמה ניצור איתך קשר.", CONFIRMATION),
+    ("עדכון לגבי מועמדותך", "שלום, מועמדותך למשרת Data Engineer לא התקבלה.", None),
     ("Your application to Aidoc", "Thank you for your interest. Unfortunately, we have decided to move forward with other candidates.", REJECTION),
     ("Update on your application", "After careful consideration we will not be moving forward with your application for the role.", REJECTION),
     ("Update regarding your application at Northwind",
