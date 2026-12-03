@@ -3,6 +3,7 @@
 Revision ID: 0004
 Revises: 0003
 """
+
 import sqlalchemy as sa
 from alembic import op
 
@@ -13,15 +14,29 @@ depends_on = None
 
 # Israeli companies with active Greenhouse / Lever / Ashby boards (checked 2026-11-12)
 STARTER = [
-    ("greenhouse", "similarweb", "Similarweb"), ("greenhouse", "taboola", "Taboola"),
-    ("greenhouse", "appsflyer", "AppsFlyer"), ("greenhouse", "catonetworks", "Cato Networks"),
-    ("greenhouse", "transmitsecurity", "Transmit Security"), ("greenhouse", "riskified", "Riskified"),
-    ("greenhouse", "wizinc", "Wiz"), ("greenhouse", "payoneer", "Payoneer"), ("greenhouse", "jfrog", "JFrog"),
-    ("greenhouse", "yotpo", "Yotpo"), ("greenhouse", "via", "Via"), ("greenhouse", "axonius", "Axonius"),
-    ("greenhouse", "orcasecurity", "Orca Security"), ("greenhouse", "datarails", "Datarails"),
-    ("greenhouse", "forter", "Forter"), ("greenhouse", "bigid", "BigID"), ("greenhouse", "island", "Island"),
-    ("greenhouse", "optimove", "Optimove"), ("greenhouse", "nanit", "Nanit"), ("lever", "walkme", "WalkMe"),
-    ("ashby", "moonactive", "Moon Active"), ("ashby", "nexxen", "Nexxen"), ("ashby", "redis", "Redis"),
+    ("greenhouse", "similarweb", "Similarweb"),
+    ("greenhouse", "taboola", "Taboola"),
+    ("greenhouse", "appsflyer", "AppsFlyer"),
+    ("greenhouse", "catonetworks", "Cato Networks"),
+    ("greenhouse", "transmitsecurity", "Transmit Security"),
+    ("greenhouse", "riskified", "Riskified"),
+    ("greenhouse", "wizinc", "Wiz"),
+    ("greenhouse", "payoneer", "Payoneer"),
+    ("greenhouse", "jfrog", "JFrog"),
+    ("greenhouse", "yotpo", "Yotpo"),
+    ("greenhouse", "via", "Via"),
+    ("greenhouse", "axonius", "Axonius"),
+    ("greenhouse", "orcasecurity", "Orca Security"),
+    ("greenhouse", "datarails", "Datarails"),
+    ("greenhouse", "forter", "Forter"),
+    ("greenhouse", "bigid", "BigID"),
+    ("greenhouse", "island", "Island"),
+    ("greenhouse", "optimove", "Optimove"),
+    ("greenhouse", "nanit", "Nanit"),
+    ("lever", "walkme", "WalkMe"),
+    ("ashby", "moonactive", "Moon Active"),
+    ("ashby", "nexxen", "Nexxen"),
+    ("ashby", "redis", "Redis"),
     ("ashby", "honeybook", "HoneyBook"),
 ]
 

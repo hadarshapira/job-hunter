@@ -3,6 +3,7 @@
 Revision ID: 0002
 Revises: 0001
 """
+
 import sqlalchemy as sa
 from alembic import op
 
@@ -34,7 +35,9 @@ def upgrade() -> None:
             f"{orphans} job(s) exist from the single-user version. Delete them or assign them to a user "
             "before upgrading (jobs now belong to a user)."
         )
-    op.add_column("jobs", sa.Column("user_id", sa.Integer, sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False))
+    op.add_column(
+        "jobs", sa.Column("user_id", sa.Integer, sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    )
     op.create_index("ix_jobs_user_id", "jobs", ["user_id"])
 
 

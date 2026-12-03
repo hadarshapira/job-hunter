@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { api, STATUSES, statusInfo, WORK_MODES, type Job, type Match } from '../api'
-import { Empty, MatchBadge, matchWord } from '../components'
+import { api, matchWord, STATUSES, statusInfo, WORK_MODES, type Job, type Match } from '../api'
+import { Empty, MatchBadge } from '../components'
 
 // One-tap move to the usual next stage
 const NEXT_STEP: Partial<Record<Job['status'], { to: Job['status']; label: string }>> = {

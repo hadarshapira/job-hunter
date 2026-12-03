@@ -36,6 +36,7 @@ export default function AddJob() {
   // Shared from another app (Android share sheet) or pasted into ?url=
   useEffect(() => {
     if (shared) importJob.mutate(shared)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once, on arrival from the share sheet
   }, [])
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>

@@ -1,0 +1,3 @@
+# Formatting-only commits, skipped by `git blame` (GitHub does this automatically)
+# ruff format of the backend
+9a66a24957ccd88c606199fff29ef7b8c61e5a87

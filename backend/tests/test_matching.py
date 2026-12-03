@@ -1,5 +1,3 @@
-import pytest
-
 from app.models import Job, UserProfile, UserSettings
 from app.services import matching
 from app.services import skills as sk
@@ -32,7 +30,19 @@ Terraform
 
 def test_find_skills_in_cv():
     found = set(sk.find_skills(CV))
-    assert {"Python", "Spark", "Airflow", "AWS", "Snowflake", "dbt", "Kafka", "SQL", "PostgreSQL", "Glue", "EMR"} <= found
+    assert {
+        "Python",
+        "Spark",
+        "Airflow",
+        "AWS",
+        "Snowflake",
+        "dbt",
+        "Kafka",
+        "SQL",
+        "PostgreSQL",
+        "Glue",
+        "EMR",
+    } <= found
     assert "Java" not in found and "Go" not in found and "R" not in found
 
 
@@ -53,8 +63,10 @@ def test_job_skills_required_vs_nice():
 
 
 def test_one_line_posting_is_split_into_bullets():
-    text = ("Requirements - 5+ years of experience. - Strong Spark (Spark strongly preferred). - Python and SQL. "
-            "- PostgreSQL and OpenSearch - a significant advantage. - Kubernetes.")
+    text = (
+        "Requirements - 5+ years of experience. - Strong Spark (Spark strongly preferred). - Python and SQL. "
+        "- PostgreSQL and OpenSearch - a significant advantage. - Kubernetes."
+    )
     needs = sk.job_skills(text)
     assert needs["Spark"] == needs["Python"] == needs["Kubernetes"] == "required"
     assert needs["Elasticsearch"] == needs["PostgreSQL"] == "nice"
@@ -70,13 +82,27 @@ def test_years():
 
 
 def make_job(**kw) -> Job:
-    base = dict(user_id=1, title="Senior Data Engineer", description=JOB, work_mode="hybrid", distance_km=12.0)
+    base = {
+        "user_id": 1,
+        "title": "Senior Data Engineer",
+        "description": JOB,
+        "work_mode": "hybrid",
+        "distance_km": 12.0,
+    }
     return Job(**{**base, **kw})
 
 
 def settings() -> UserSettings:
-    return UserSettings(user_id=1, work_modes=["onsite", "hybrid", "remote"], max_km_onsite=25, max_km_hybrid=40,
-                        home_lat=32.08, home_lon=34.78, title_keywords=["data engineer"], exclude_keywords=[])
+    return UserSettings(
+        user_id=1,
+        work_modes=["onsite", "hybrid", "remote"],
+        max_km_onsite=25,
+        max_km_hybrid=40,
+        home_lat=32.08,
+        home_lon=34.78,
+        title_keywords=["data engineer"],
+        exclude_keywords=[],
+    )
 
 
 def test_score_strong_vs_weak_profile():
@@ -105,12 +131,15 @@ def test_parts_without_data_are_skipped():
     p = UserProfile(user_id=1, skills=["Python"], years_experience=None)
     r = matching.score_job(make_job(description="Short text", title="Data Engineer"), p, None)
     assert r["parts"] == [] and r["score"] is None and r["notes"]
-    r2 = matching.score_job(make_job(description="Requirements\nPython and Spark", title="Data Engineer"), p, settings())
+    r2 = matching.score_job(
+        make_job(description="Requirements\nPython and Spark", title="Data Engineer"), p, settings()
+    )
     assert {x["key"] for x in r2["parts"]} == {"skills", "role", "location"}
     assert r2["score"] is not None
 
 
 # ---------- API ----------
+
 
 async def test_cv_upload_grades_jobs(authed):
     r = await authed.post("/api/jobs", json={"title": "Senior Data Engineer", "company": "X", "description": JOB})

@@ -14,7 +14,7 @@ import asyncio
 import hashlib
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Literal
 
 import anthropic
@@ -102,7 +102,9 @@ def _preferences(profile: UserProfile, s: UserSettings | None) -> str:
             lines.append("Wants senior-level roles only")
         lines.append(f"Work modes they accept: {', '.join(s.work_modes)}")
         if s.home_label:
-            lines.append(f"Lives in {s.home_label}; on-site up to {s.max_km_onsite} km, hybrid up to {s.max_km_hybrid} km")
+            lines.append(
+                f"Lives in {s.home_label}; on-site up to {s.max_km_onsite} km, hybrid up to {s.max_km_hybrid} km"
+            )
     return "\n".join(lines)
 
 
@@ -169,8 +171,14 @@ async def _call(system: str, user_text: str) -> AIGrade:
     if resp.stop_reason == "max_tokens" or resp.parsed_output is None:
         raise GradeError("The AI's answer couldn't be read.")
     u = resp.usage
-    log.info("ai_match model=%s in=%s cache_write=%s cached=%s out=%s", resp.model, u.input_tokens,
-             u.cache_creation_input_tokens, u.cache_read_input_tokens, u.output_tokens)
+    log.info(
+        "ai_match model=%s in=%s cache_write=%s cached=%s out=%s",
+        resp.model,
+        u.input_tokens,
+        u.cache_creation_input_tokens,
+        u.cache_read_input_tokens,
+        u.output_tokens,
+    )
     return resp.parsed_output
 
 
@@ -178,7 +186,7 @@ async def grade(job: Job, profile: UserProfile, s: UserSettings | None) -> dict:
     """Grade one job and return what's stored in job.ai_match. API errors (network, rate limit,
     bad key) are raised; a refused or unreadable answer is stored as an error instead."""
     key = fingerprint(job, profile, s)
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     try:
         g = await _call(_system(profile, s), _job_text(job))
     except GradeError as exc:
@@ -213,21 +221,24 @@ async def grade_pending(maker: async_sessionmaker, limit: int = RUN_LIMIT) -> di
             profile = await session.get(UserProfile, s.user_id)
             if not ready(profile, s):
                 continue
-            jobs = (await session.scalars(
-                select(Job).where(Job.user_id == s.user_id, Job.status.not_in(SKIP_STATUSES))
-                .order_by(Job.created_at.desc())
-            )).all()
+            jobs = (
+                await session.scalars(
+                    select(Job)
+                    .where(Job.user_id == s.user_id, Job.status.not_in(SKIP_STATUSES))
+                    .order_by(Job.created_at.desc())
+                )
+            ).all()
             todo = [j for j in jobs if (j.ai_match or {}).get("key") != fingerprint(j, profile, s)][: limit - graded]
             if not todo:
                 continue
             sem = asyncio.Semaphore(PARALLEL)
 
-            async def one(job: Job):
+            async def one(job: Job, sem=sem, profile=profile, s=s):
                 async with sem:
                     return await grade(job, profile, s)
 
             results = await asyncio.gather(*(one(j) for j in todo), return_exceptions=True)
-            for job, r in zip(todo, results):
+            for job, r in zip(todo, results, strict=True):
                 if isinstance(r, anthropic.AuthenticationError | anthropic.PermissionDeniedError):
                     log.error("ai_match: the Anthropic API key was rejected: %s", r)
                     await session.commit()

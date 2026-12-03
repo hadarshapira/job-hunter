@@ -11,25 +11,47 @@ from app.services.importer import ParsedJob, guess_work_mode
 
 # Job sites and boards: never a real employer name
 SITE_NAMES = {
-    "linkedin", "linkedin jobs", "indeed", "glassdoor", "google", "google jobs", "alljobs", "drushim",
-    "jobmaster", "greenhouse", "lever", "ashby", "comeet", "workday", "wellfound", "angellist",
-    "monster", "ziprecruiter", "smartrecruiters", "jobs", "careers",
+    "linkedin",
+    "linkedin jobs",
+    "indeed",
+    "glassdoor",
+    "google",
+    "google jobs",
+    "alljobs",
+    "drushim",
+    "jobmaster",
+    "greenhouse",
+    "lever",
+    "ashby",
+    "comeet",
+    "workday",
+    "wellfound",
+    "angellist",
+    "monster",
+    "ziprecruiter",
+    "smartrecruiters",
+    "jobs",
+    "careers",
 }
 # " | LinkedIn", " - Glassdoor", " – Indeed.com" at the end of page titles
 _SITE_SUFFIX = re.compile(
-    r"\s*[|\-–—]\s*(?:" + "|".join(sorted((re.escape(s) for s in SITE_NAMES), key=len, reverse=True)) + r")(?:\.com)?(?: jobs)?\s*$",
+    r"\s*[|\-–—]\s*(?:"
+    + "|".join(sorted((re.escape(s) for s in SITE_NAMES), key=len, reverse=True))
+    + r")(?:\.com)?(?: jobs)?\s*$",
     re.I,
 )
 # "Senior Data Engineer at DoorLoop — Tel Aviv, Israel" (preview/og:title style)
 _TITLE_AT = re.compile(r"^(?P<title>.+?)\s+at\s+(?P<company>[^—–|]+?)(?:\s*[—–|]\s*(?P<location>.+))?$", re.I)
-_HIRING = re.compile(r"^(?P<company>.+?)\s+(?:is\s+)?hiring\s+(?:an?\s+)?(?P<title>.+?)(?:\s+in\s+(?P<location>.+))?$", re.I)
+_HIRING = re.compile(
+    r"^(?P<company>.+?)\s+(?:is\s+)?hiring\s+(?:an?\s+)?(?P<title>.+?)(?:\s+in\s+(?P<location>.+))?$", re.I
+)
 
 MIN_DESCRIPTION = 200
 
 
 def _is_site_name(name: str) -> bool:
     n = re.sub(r"\.com$", "", (name or "").strip().lower())
-    return n in SITE_NAMES or n.endswith(" careers") and n[:-8] in SITE_NAMES
+    return n in SITE_NAMES or (n.endswith(" careers") and n[:-8] in SITE_NAMES)
 
 
 def clean(job: ParsedJob) -> ParsedJob:

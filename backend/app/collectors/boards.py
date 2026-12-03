@@ -12,7 +12,9 @@ from app.services.ats import ashby_job, greenhouse_job, lever_job
 
 async def fetch_board(client: httpx.AsyncClient, company: Company) -> list[Posting]:
     if company.ats == "greenhouse":
-        r = await client.get(f"https://boards-api.greenhouse.io/v1/boards/{company.slug}/jobs", params={"content": "true"})
+        r = await client.get(
+            f"https://boards-api.greenhouse.io/v1/boards/{company.slug}/jobs", params={"content": "true"}
+        )
         r.raise_for_status()
         out = []
         for d in r.json().get("jobs", []):

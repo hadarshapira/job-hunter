@@ -2,7 +2,7 @@
 
 import base64
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlparse
 
 import httpx
@@ -29,41 +29,105 @@ def gmail_secret(monkeypatch):
 
 # ---------- rules ----------
 
-@pytest.mark.parametrize("subject,text,kind", [
-    ("Thank you for applying to Wix", "We received your application for the Senior Data Engineer position.", CONFIRMATION),
-    ("Alex, your application was sent to Acme", "Your application was sent to Acme\nData Engineer", CONFIRMATION),
-    ("Application received", "Thanks for applying! If your experience fits, we will contact you to schedule an interview.", CONFIRMATION),
-    ("Thank you for your application", "Due to the high volume of applications, unfortunately we can't respond to every applicant individually.", CONFIRMATION),
-    ("קיבלנו את מועמדותך", "שלום, קיבלנו את קורות החיים שלך למשרת מהנדס/ת דאטה. ניצור קשר אם יהיה מתאים.", CONFIRMATION),
-    ("המועמדות שלך התקבלה במערכת", "היי, תודה על הזמן שהקדשת להגשת מועמדות למשרה. קורות החיים שלך עברו לצוות הגיוס "
-     "ובמידה שתהיה התאמה ניצור איתך קשר.", CONFIRMATION),
-    ("Northwind - מועמדותך למשרת Data Engineer במחלקת Technology consulting התקבלה",
-     "שלום רב, אנו שמחים לעדכנך כי מועמדותך למשרת Data Engineer למחלקת Technology consulting התקבלה בהצלחה. "
-     "מועמדותך תיבחן בהתאם לדרישות התפקיד. במידה ותמצא התאמה למשרה, ניצור עמך קשר.", CONFIRMATION),
-    ("תודה ששלחת לנו קורות חיים למשרה Software Engineer",
-     "שלום Alex, קורות החיים שלך למשרת Software Engineer הגיעו אלינו. תודה! אם תהיה התאמה ניצור איתך קשר.", CONFIRMATION),
-    ("עדכון לגבי מועמדותך", "שלום, מועמדותך למשרת Data Engineer לא התקבלה.", None),
-    ("Your application to Aidoc", "Thank you for your interest. Unfortunately, we have decided to move forward with other candidates.", REJECTION),
-    ("Update on your application", "After careful consideration we will not be moving forward with your application for the role.", REJECTION),
-    ("Update regarding your application at Northwind",
-     "Dear Alex\n\nThanks for applying to the Senior Data Engineer role at Northwind.\n\n"
-     "We have decided to move forward with candidates whose experience and background "
-     "better match the role.\nThank you again.", REJECTION),
-    ("Your application", "Thanks for applying. We won't be moving forward with your application at this time.", REJECTION),
-    ("Your application", "Thanks for applying. We have decided to go in a different direction for this role.", REJECTION),
-    ("Thank you from Contoso",
-     "Hi Alex,\n\nThanks for your interest in Contoso.\n\n"
-     "After reviewing your CV, we made the decision not to move forward in the process this time.\n\n"
-     "We wish you the best of luck.", REJECTION),
-    ("Your application", "Thanks for applying. We decided to proceed with a different candidate for this role.", REJECTION),
-    ("עדכון לגבי מועמדותך", "תודה על התעניינותך במשרה. לצערנו החלטנו להתקדם עם מועמדים אחרים.", REJECTION),
-    ("Interview - Data Engineer at Claroty", "We'd love to invite you to an interview. Please pick a time: https://calendly.com/x", INTERVIEW),
-    ("Next steps", "Thanks for applying to the Data Platform role. We would like to schedule a phone screen with you this week.", INTERVIEW),
-    ("ראיון עבודה", "היי, נשמח לזמן אותך לראיון לתפקיד Data Engineer. מתי נוח לך?", INTERVIEW),
-    ("New jobs for you", "Data Engineer at Wix and 10 more jobs you may be interested in. Apply now.", None),
-    ("Your weekly digest", "Here's what happened on GitHub this week.", None),
-    ("Your application was viewed by Wix", "Your application was viewed by Wix for Data Engineer.", None),
-])
+
+@pytest.mark.parametrize(
+    "subject,text,kind",
+    [
+        (
+            "Thank you for applying to Wix",
+            "We received your application for the Senior Data Engineer position.",
+            CONFIRMATION,
+        ),
+        ("Alex, your application was sent to Acme", "Your application was sent to Acme\nData Engineer", CONFIRMATION),
+        (
+            "Application received",
+            "Thanks for applying! If your experience fits, we will contact you to schedule an interview.",
+            CONFIRMATION,
+        ),
+        (
+            "Thank you for your application",
+            "Due to the high volume of applications, unfortunately we can't respond to every applicant individually.",
+            CONFIRMATION,
+        ),
+        (
+            "קיבלנו את מועמדותך",
+            "שלום, קיבלנו את קורות החיים שלך למשרת מהנדס/ת דאטה. ניצור קשר אם יהיה מתאים.",
+            CONFIRMATION,
+        ),
+        (
+            "המועמדות שלך התקבלה במערכת",
+            "היי, תודה על הזמן שהקדשת להגשת מועמדות למשרה. קורות החיים שלך עברו לצוות הגיוס "
+            "ובמידה שתהיה התאמה ניצור איתך קשר.",
+            CONFIRMATION,
+        ),
+        (
+            "Northwind - מועמדותך למשרת Data Engineer במחלקת Technology consulting התקבלה",
+            "שלום רב, אנו שמחים לעדכנך כי מועמדותך למשרת Data Engineer למחלקת Technology consulting התקבלה בהצלחה. "
+            "מועמדותך תיבחן בהתאם לדרישות התפקיד. במידה ותמצא התאמה למשרה, ניצור עמך קשר.",
+            CONFIRMATION,
+        ),
+        (
+            "תודה ששלחת לנו קורות חיים למשרה Software Engineer",
+            "שלום Alex, קורות החיים שלך למשרת Software Engineer הגיעו אלינו. תודה! אם תהיה התאמה ניצור איתך קשר.",
+            CONFIRMATION,
+        ),
+        ("עדכון לגבי מועמדותך", "שלום, מועמדותך למשרת Data Engineer לא התקבלה.", None),
+        (
+            "Your application to Aidoc",
+            "Thank you for your interest. Unfortunately, we have decided to move forward with other candidates.",
+            REJECTION,
+        ),
+        (
+            "Update on your application",
+            "After careful consideration we will not be moving forward with your application for the role.",
+            REJECTION,
+        ),
+        (
+            "Update regarding your application at Northwind",
+            "Dear Alex\n\nThanks for applying to the Senior Data Engineer role at Northwind.\n\n"
+            "We have decided to move forward with candidates whose experience and background "
+            "better match the role.\nThank you again.",
+            REJECTION,
+        ),
+        (
+            "Your application",
+            "Thanks for applying. We won't be moving forward with your application at this time.",
+            REJECTION,
+        ),
+        (
+            "Your application",
+            "Thanks for applying. We have decided to go in a different direction for this role.",
+            REJECTION,
+        ),
+        (
+            "Thank you from Contoso",
+            "Hi Alex,\n\nThanks for your interest in Contoso.\n\n"
+            "After reviewing your CV, we made the decision not to move forward in the process this time.\n\n"
+            "We wish you the best of luck.",
+            REJECTION,
+        ),
+        (
+            "Your application",
+            "Thanks for applying. We decided to proceed with a different candidate for this role.",
+            REJECTION,
+        ),
+        ("עדכון לגבי מועמדותך", "תודה על התעניינותך במשרה. לצערנו החלטנו להתקדם עם מועמדים אחרים.", REJECTION),
+        (
+            "Interview - Data Engineer at Claroty",
+            "We'd love to invite you to an interview. Please pick a time: https://calendly.com/x",
+            INTERVIEW,
+        ),
+        (
+            "Next steps",
+            "Thanks for applying to the Data Platform role. We would like to schedule a phone screen with you this week.",
+            INTERVIEW,
+        ),
+        ("ראיון עבודה", "היי, נשמח לזמן אותך לראיון לתפקיד Data Engineer. מתי נוח לך?", INTERVIEW),
+        ("New jobs for you", "Data Engineer at Wix and 10 more jobs you may be interested in. Apply now.", None),
+        ("Your weekly digest", "Here's what happened on GitHub this week.", None),
+        ("Your application was viewed by Wix", "Your application was viewed by Wix for Data Engineer.", None),
+    ],
+)
 def test_classify(subject, text, kind):
     assert classify(subject, text) == kind
 
@@ -73,26 +137,59 @@ def test_job_alert_senders_ignored():
 
 
 def _mail(subject: str, text: str, name: str = "", addr: str = "no-reply@greenhouse.io") -> Mail:
-    return Mail(id="m", thread_id="t", sender_name=name, sender_email=addr, subject=subject, text=text,
-                received_at=datetime.now(timezone.utc), labels=["INBOX"])
+    return Mail(
+        id="m",
+        thread_id="t",
+        sender_name=name,
+        sender_email=addr,
+        subject=subject,
+        text=text,
+        received_at=datetime.now(UTC),
+        labels=["INBOX"],
+    )
 
 
-@pytest.mark.parametrize("mail,company,title", [
-    (_mail("Alex, your application was sent to Globex", "Your application was sent to Globex", addr="jobs-noreply@linkedin.com"),
-     "Globex", ""),
-    (_mail("Your application to Senior Data Platform Engineer at Northwind", "Your update from Northwind",
-           addr="jobs-noreply@linkedin.com"), "Northwind", "Senior Data Platform Engineer"),
-    (_mail("Thanks for applying", "Thank you for applying for the Senior Data Engineer position at Riskified.", "Riskified Careers"),
-     "Riskified", "Senior Data Engineer"),
-    (_mail("Application received", "We got your application.", "Dana Levi", "dana@payoneer.com"), "Payoneer", ""),
-    (_mail("Application received", "We got your application.", "Taboola Recruiting"), "Taboola", ""),
-])
+@pytest.mark.parametrize(
+    "mail,company,title",
+    [
+        (
+            _mail(
+                "Alex, your application was sent to Globex",
+                "Your application was sent to Globex",
+                addr="jobs-noreply@linkedin.com",
+            ),
+            "Globex",
+            "",
+        ),
+        (
+            _mail(
+                "Your application to Senior Data Platform Engineer at Northwind",
+                "Your update from Northwind",
+                addr="jobs-noreply@linkedin.com",
+            ),
+            "Northwind",
+            "Senior Data Platform Engineer",
+        ),
+        (
+            _mail(
+                "Thanks for applying",
+                "Thank you for applying for the Senior Data Engineer position at Riskified.",
+                "Riskified Careers",
+            ),
+            "Riskified",
+            "Senior Data Engineer",
+        ),
+        (_mail("Application received", "We got your application.", "Dana Levi", "dana@payoneer.com"), "Payoneer", ""),
+        (_mail("Application received", "We got your application.", "Taboola Recruiting"), "Taboola", ""),
+    ],
+)
 def test_guess_company_and_title(mail, company, title):
     g = guess(mail)
     assert g.company == company and g.title == title
 
 
 # ---------- fake Google ----------
+
 
 def _part(text: str, mime: str = "text/plain") -> dict:
     return {"mimeType": mime, "body": {"data": base64.urlsafe_b64encode(text.encode()).decode()}}
@@ -108,14 +205,28 @@ class FakeGoogle:
         self.down = False  # no network: every Gmail call fails
         self.searches: list[str] = []
 
-    def add(self, mid, subject, text, sender="Wix Careers <no-reply@greenhouse.io>", minutes_ago=0, thread=None,
-            labels=("INBOX",), html=None):
-        when = datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)
+    def add(
+        self,
+        mid,
+        subject,
+        text,
+        sender="Wix Careers <no-reply@greenhouse.io>",
+        minutes_ago=0,
+        thread=None,
+        labels=("INBOX",),
+        html=None,
+    ):
+        when = datetime.now(UTC) - timedelta(minutes=minutes_ago)
         self.inbox[mid] = {
-            "id": mid, "threadId": thread or f"t{mid}", "labelIds": list(labels), "internalDate": str(int(when.timestamp() * 1000)),
-            "payload": {"mimeType": "multipart/alternative",
-                        "headers": [{"name": "From", "value": sender}, {"name": "Subject", "value": subject}],
-                        "parts": [_part(text), _part(html or f"<p>{text}</p>", "text/html")]},
+            "id": mid,
+            "threadId": thread or f"t{mid}",
+            "labelIds": list(labels),
+            "internalDate": str(int(when.timestamp() * 1000)),
+            "payload": {
+                "mimeType": "multipart/alternative",
+                "headers": [{"name": "From", "value": sender}, {"name": "Subject", "value": subject}],
+                "parts": [_part(text), _part(html or f"<p>{text}</p>", "text/html")],
+            },
         }
 
     def handler(self, req: httpx.Request) -> httpx.Response:
@@ -124,7 +235,11 @@ class FakeGoogle:
             form = parse_qs(req.content.decode())
             if form["grant_type"] == ["authorization_code"]:
                 return httpx.Response(200, json={"access_token": "at", "refresh_token": "rt-123", "scope": oauth.SCOPE})
-            return httpx.Response(200, json={"access_token": "at"}) if self.refresh_ok else httpx.Response(400, json={"error": "invalid_grant"})
+            return (
+                httpx.Response(200, json={"access_token": "at"})
+                if self.refresh_ok
+                else httpx.Response(400, json={"error": "invalid_grant"})
+            )
         if url.startswith(oauth.REVOKE_URL):
             self.revoked = True
             return httpx.Response(200)
@@ -138,8 +253,13 @@ class FakeGoogle:
             q = req.url.params["q"]
             self.searches.append(q)
             after = int(q.split("after:")[1].split()[0]) if "after:" in q else 0
-            hits = [m for m, d in self.inbox.items() if int(d["internalDate"]) // 1000 >= after
-                    and ("in:inbox" not in q or "INBOX" in d["labelIds"]) and ("-in:sent" not in q or "SENT" not in d["labelIds"])]
+            hits = [
+                m
+                for m, d in self.inbox.items()
+                if int(d["internalDate"]) // 1000 >= after
+                and ("in:inbox" not in q or "INBOX" in d["labelIds"])
+                and ("-in:sent" not in q or "SENT" not in d["labelIds"])
+            ]
             return httpx.Response(200, json={"messages": [{"id": m} for m in hits]})
         if path.startswith(f"{base}/messages/") and path.endswith("/modify"):
             mid = path.split("/")[-2]
@@ -188,12 +308,21 @@ async def job(c, jid) -> dict:
 
 # ---------- end to end ----------
 
+
 async def test_connect_stores_token_encrypted_and_reads_recent_mail(authed, maker, google):
     # A reply that came shortly before connecting counts; one older than the lookback window doesn't
-    google.add("recent", "Your application to Wix", "Unfortunately, we decided to move forward with other candidates.",
-               minutes_ago=60)
-    google.add("ancient", "Thank you for applying to Wix", "We received your application for the Data Engineer role.",
-               minutes_ago=60 * 24 * 30)
+    google.add(
+        "recent",
+        "Your application to Wix",
+        "Unfortunately, we decided to move forward with other candidates.",
+        minutes_ago=60,
+    )
+    google.add(
+        "ancient",
+        "Thank you for applying to Wix",
+        "We received your application for the Data Engineer role.",
+        minutes_ago=60 * 24 * 30,
+    )
     jid = await add_job(authed, "Data Engineer", "Wix", status="interview")
     await connect(authed, google)
     async with maker() as s:
@@ -217,11 +346,21 @@ async def test_confirmation_rejection_interview(authed, google):
     aidoc = await add_job(authed, "Data Engineer", "Aidoc", status="applied")
     claroty = await add_job(authed, "Data Platform Engineer", "Claroty", status="applied")
     await connect(authed, google)
-    google.add("1", "Thank you for applying to Wix", "We received your application for the Senior Data Engineer position.")
-    google.add("2", "Your application to Aidoc", "Unfortunately, we decided to move forward with other candidates.",
-               sender="Aidoc Talent <talent@aidoc.com>")
-    google.add("3", "Interview with Claroty", "We'd like to invite you to an interview for the Data Platform Engineer role.",
-               sender="Noa from Claroty <noa@claroty.com>")
+    google.add(
+        "1", "Thank you for applying to Wix", "We received your application for the Senior Data Engineer position."
+    )
+    google.add(
+        "2",
+        "Your application to Aidoc",
+        "Unfortunately, we decided to move forward with other candidates.",
+        sender="Aidoc Talent <talent@aidoc.com>",
+    )
+    google.add(
+        "3",
+        "Interview with Claroty",
+        "We'd like to invite you to an interview for the Data Platform Engineer role.",
+        sender="Noa from Claroty <noa@claroty.com>",
+    )
     google.add("4", "Lunch on Friday?", "Want to grab lunch?", sender="friend@gmail.com")
 
     r = (await authed.post("/api/gmail/sync")).json()
@@ -254,8 +393,13 @@ async def test_every_check_rereads_todays_inbox(authed, google, monkeypatch):
 
     jid = await add_job(authed, "Data Warehouse Tech Lead", "Contoso", status="applied")
     await connect(authed, google)
-    google.add("1", "Thank you from Contoso", "After reviewing your CV, we made the decision not to move forward.",
-               sender="Team Contoso <jobs@contoso.example>", minutes_ago=90)
+    google.add(
+        "1",
+        "Thank you from Contoso",
+        "After reviewing your CV, we made the decision not to move forward.",
+        sender="Team Contoso <jobs@contoso.example>",
+        minutes_ago=90,
+    )
     real = sync.classify
     monkeypatch.setattr(sync, "classify", lambda *a: None)  # rules that miss it
     assert (await authed.post("/api/gmail/sync")).json()["job_emails"] == 0
@@ -270,10 +414,20 @@ async def test_mail_outside_the_inbox_counts(authed, google):
     # A reply you archived or filed under a label yourself before the check ran; mail you sent doesn't count
     jid = await add_job(authed, "Data Engineer", "Contoso", status="applied")
     await connect(authed, google)
-    google.add("1", "Your application with Contoso", "This position has been filled and we are no longer reviewing applications.",
-               sender="no-reply@contoso.example", labels=("Label_7",))
-    google.add("2", "Re: Contoso", "Unfortunately, we will not be moving forward with your application.",
-               sender="me@gmail.com", labels=("SENT",))
+    google.add(
+        "1",
+        "Your application with Contoso",
+        "This position has been filled and we are no longer reviewing applications.",
+        sender="no-reply@contoso.example",
+        labels=("Label_7",),
+    )
+    google.add(
+        "2",
+        "Re: Contoso",
+        "Unfortunately, we will not be moving forward with your application.",
+        sender="me@gmail.com",
+        labels=("SENT",),
+    )
     r = (await authed.post("/api/gmail/sync")).json()
     assert r["checked"] == 1 and r["updated"] == 1
     assert (await job(authed, jid))["status"] == "rejected"
@@ -286,14 +440,19 @@ async def test_failed_checks_dont_skip_mail(authed, maker, google):
     await authed.post("/api/gmail/sync")
     async with maker() as s:
         acc = (await s.scalars(select(GmailAccount))).one()
-        acc.last_sync_at = datetime.now(timezone.utc) - timedelta(days=3)
+        acc.last_sync_at = datetime.now(UTC) - timedelta(days=3)
         await s.commit()
     google.down = True
     r = (await authed.post("/api/gmail/sync")).json()
     assert "Gmail check failed" in r["error"]
     google.down = False
-    google.add("1", "Thank you from Contoso", "Unfortunately, we decided to move forward with other candidates.",
-               sender="Team Contoso <jobs@contoso.example>", minutes_ago=60 * 48)
+    google.add(
+        "1",
+        "Thank you from Contoso",
+        "Unfortunately, we decided to move forward with other candidates.",
+        sender="Team Contoso <jobs@contoso.example>",
+        minutes_ago=60 * 48,
+    )
     r = (await authed.post("/api/gmail/sync")).json()
     assert r["updated"] == 1 and (await job(authed, jid))["status"] == "rejected"
 
@@ -304,13 +463,20 @@ async def test_linkedin_rejection_read_from_html(authed, google):
     await add_job(authed, "Senior Data Engineer", "Globex")  # only in LinkedIn's "Top jobs" list below the reply
     await connect(authed, google)
     stub = "Your update from Contoso\n\nThis email was intended for Alex\nLearn why we included this: https://www.linkedin.com/help/x"
-    html = ("<p>Your update from Contoso</p><p>Senior Data Platform Engineer</p><p>Contoso · Tel Aviv</p><p>Applied on Nov 19</p>"
-            "<p>Thank you for your interest in the Senior Data Platform Engineer position at Contoso in Tel Aviv. "
-            "Unfortunately, we will not be moving forward with your application, but we appreciate your time and interest "
-            "in Contoso.</p><p>Regards,<br>Contoso</p><p>Top jobs looking for your skills</p>"
-            "<p>Senior Data Engineer</p><p>Globex · Tel Aviv</p>")
-    google.add("1", "Your application to Senior Data Platform Engineer at Contoso", stub,
-               sender="LinkedIn <jobs-noreply@linkedin.com>", html=html)
+    html = (
+        "<p>Your update from Contoso</p><p>Senior Data Platform Engineer</p><p>Contoso · Tel Aviv</p><p>Applied on Nov 19</p>"
+        "<p>Thank you for your interest in the Senior Data Platform Engineer position at Contoso in Tel Aviv. "
+        "Unfortunately, we will not be moving forward with your application, but we appreciate your time and interest "
+        "in Contoso.</p><p>Regards,<br>Contoso</p><p>Top jobs looking for your skills</p>"
+        "<p>Senior Data Engineer</p><p>Globex · Tel Aviv</p>"
+    )
+    google.add(
+        "1",
+        "Your application to Senior Data Platform Engineer at Contoso",
+        stub,
+        sender="LinkedIn <jobs-noreply@linkedin.com>",
+        html=html,
+    )
     r = (await authed.post("/api/gmail/sync")).json()
     assert r["updated"] == 1 and (await job(authed, jid))["status"] == "rejected"
 
@@ -327,12 +493,17 @@ async def test_never_moves_backwards_but_still_files_email(authed, google):
 
 async def test_unknown_job_is_added_as_applied(authed, google):
     await connect(authed, google)
-    google.add("1", "Thanks for applying", "Thank you for applying for the Senior Data Engineer position at Riskified.",
-               sender="Riskified Careers <no-reply@greenhouse.io>")
+    google.add(
+        "1",
+        "Thanks for applying",
+        "Thank you for applying for the Senior Data Engineer position at Riskified.",
+        sender="Riskified Careers <no-reply@greenhouse.io>",
+    )
     await authed.post("/api/gmail/sync")
     jobs = (await authed.get("/api/jobs")).json()
     assert [(j["company"], j["title"], j["status"], j["source"]) for j in jobs] == [
-        ("Riskified", "Senior Data Engineer", "applied", "email")]
+        ("Riskified", "Senior Data Engineer", "applied", "email")
+    ]
     msg = (await authed.get("/api/gmail/messages")).json()[0]
     assert msg["action"] == "created_job" and msg["moved"]
 
@@ -386,8 +557,12 @@ async def test_disconnect_revokes(authed, maker, google):
 
 async def test_reconnect_starts_fresh(authed, maker, google):
     jid = await add_job(authed, "Data Engineer", "Wix", status="interview")
-    google.add("1", "Your application to Wix", "Unfortunately, we decided to move forward with other candidates.",
-               minutes_ago=60)
+    google.add(
+        "1",
+        "Your application to Wix",
+        "Unfortunately, we decided to move forward with other candidates.",
+        minutes_ago=60,
+    )
     await connect(authed, google)
     assert (await authed.post("/api/gmail/sync")).json()["updated"] == 1
     await authed.post("/api/gmail/disconnect")
@@ -443,7 +618,9 @@ async def test_custom_label_names(authed, google):
 
     wix = await add_job(authed, "Senior Data Engineer", "Wix")
     await connect(authed, google)
-    google.add("1", "Thank you for applying to Wix", "We received your application for the Senior Data Engineer position.")
+    google.add(
+        "1", "Thank you for applying to Wix", "We received your application for the Senior Data Engineer position."
+    )
     await authed.post("/api/gmail/sync")
     ids = {lb["name"]: lb["id"] for lb in google.labels}
     assert google.inbox["1"]["labelIds"] == [ids["Work/Applied"]] and "Work" in ids

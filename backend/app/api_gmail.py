@@ -1,7 +1,7 @@
 """Gmail connection and the job emails the app acted on. Everything is scoped to the signed-in user."""
 
 import secrets
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -17,8 +17,8 @@ from app.config import Settings, get_settings
 from app.db import get_session
 from app.models import GmailAccount, GmailMessage, Job, User, UserSettings
 from app.services.gmail import oauth
-from app.services.gmail.client import Gmail
 from app.services.gmail import sync as gsync
+from app.services.gmail.client import Gmail
 
 router = APIRouter(prefix="/api/gmail", tags=["gmail"])
 
@@ -95,18 +95,30 @@ def _configured(settings: Settings) -> bool:
 
 
 @router.get("/status", response_model=GmailStatus)
-async def gmail_status(user: User = Depends(current_user), session: AsyncSession = Depends(get_session),
-                       settings: Settings = Depends(get_settings)):
+async def gmail_status(
+    user: User = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
     acc = await session.get(GmailAccount, user.id)
     labels = await gsync.kind_labels(session, user.id)
     if not acc:
         return GmailStatus(configured=_configured(settings), connected=False, labels=labels)
-    return GmailStatus(configured=_configured(settings), connected=True, email=acc.email, connected_at=acc.connected_at,
-                       last_sync_at=acc.last_sync_at, last_error=acc.last_error, labels=labels)
+    return GmailStatus(
+        configured=_configured(settings),
+        connected=True,
+        email=acc.email,
+        connected_at=acc.connected_at,
+        last_sync_at=acc.last_sync_at,
+        last_error=acc.last_error,
+        labels=labels,
+    )
 
 
 @router.put("/labels", response_model=LabelNames)
-async def save_labels(body: LabelNames, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
+async def save_labels(
+    body: LabelNames, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)
+):
     """Rename where job emails go from now on. Emails already moved keep their label."""
     us = await session.get(UserSettings, user.id)
     if us is None:
@@ -122,7 +134,9 @@ async def connect(request: Request, user: User = Depends(current_user), settings
     if not _configured(settings):
         raise HTTPException(400, "Gmail isn't set up on the server (GOOGLE_CLIENT_SECRET is missing)")
     state = _state_signer(settings).dumps({"uid": user.id, "n": secrets.token_urlsafe(8)})
-    return RedirectResponse(oauth.auth_url(settings, _redirect_uri(request, settings), state, login_hint=user.email), 303)
+    return RedirectResponse(
+        oauth.auth_url(settings, _redirect_uri(request, settings), state, login_hint=user.email), 303
+    )
 
 
 def _back(result: str) -> RedirectResponse:
@@ -130,14 +144,20 @@ def _back(result: str) -> RedirectResponse:
 
 
 @router.get("/callback")
-async def callback(request: Request, state: str = "", code: str = "", error: str = "",
-                   session: AsyncSession = Depends(get_session), settings: Settings = Depends(get_settings)):
+async def callback(
+    request: Request,
+    state: str = "",
+    code: str = "",
+    error: str = "",
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
     try:
         uid = _state_signer(settings).loads(state, max_age=900)["uid"]
     except (BadSignature, SignatureExpired, KeyError, TypeError):
         return _back("expired")
     # If the browser is signed in, it must be the same user who started connecting
-    if (cookie := request.cookies.get(COOKIE)):
+    if cookie := request.cookies.get(COOKIE):
         try:
             if _serializer(settings).loads(cookie).get("uid") != uid:
                 return _back("wrong_user")
@@ -157,7 +177,7 @@ async def callback(request: Request, state: str = "", code: str = "", error: str
     acc.email = profile.get("emailAddress", "")
     acc.refresh_token = oauth.encrypt(settings, tokens["refresh_token"])
     acc.history_id = None  # no longer used: every check searches the Inbox
-    acc.connected_at = datetime.now(timezone.utc)
+    acc.connected_at = datetime.now(UTC)
     acc.last_sync_at = None
     acc.last_error = ""
     session.add(acc)
@@ -166,8 +186,11 @@ async def callback(request: Request, state: str = "", code: str = "", error: str
 
 
 @router.post("/disconnect", status_code=204)
-async def disconnect(user: User = Depends(current_user), session: AsyncSession = Depends(get_session),
-                     settings: Settings = Depends(get_settings)):
+async def disconnect(
+    user: User = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
     acc = await session.get(GmailAccount, user.id)
     if acc:
         try:
@@ -190,8 +213,11 @@ async def _account(session: AsyncSession, user: User) -> GmailAccount:
 
 
 @router.post("/sync")
-async def sync_now(user: User = Depends(current_user), session: AsyncSession = Depends(get_session),
-                   settings: Settings = Depends(get_settings)):
+async def sync_now(
+    user: User = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
     acc = await _account(session, user)
     async with http_client() as client:
         summary = await gsync.sync_account(session, client, settings, acc)
@@ -204,18 +230,36 @@ async def _out(session: AsyncSession, acc: GmailAccount | None, msgs: list[Gmail
     out = []
     for m in msgs:
         j = jobs.get(m.job_id) if m.job_id else None
-        out.append(GmailMessageOut(
-            id=m.id, sender=m.sender, subject=m.subject, received_at=m.received_at, kind=m.kind, action=m.action,
-            job_id=m.job_id, job_title=j.title if j else "", job_company=j.company if j else "",
-            company_guess=m.company_guess, title_guess=m.title_guess, moved=m.moved,
-            link=gsync.gmail_link(acc, m.gmail_id) if acc else ""))
+        out.append(
+            GmailMessageOut(
+                id=m.id,
+                sender=m.sender,
+                subject=m.subject,
+                received_at=m.received_at,
+                kind=m.kind,
+                action=m.action,
+                job_id=m.job_id,
+                job_title=j.title if j else "",
+                job_company=j.company if j else "",
+                company_guess=m.company_guess,
+                title_guess=m.title_guess,
+                moved=m.moved,
+                link=gsync.gmail_link(acc, m.gmail_id) if acc else "",
+            )
+        )
     return out
 
 
 @router.get("/messages", response_model=list[GmailMessageOut])
 async def messages(user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
-    msgs = (await session.scalars(select(GmailMessage).where(GmailMessage.user_id == user.id)
-                                  .order_by(GmailMessage.created_at.desc()).limit(30))).all()
+    msgs = (
+        await session.scalars(
+            select(GmailMessage)
+            .where(GmailMessage.user_id == user.id)
+            .order_by(GmailMessage.created_at.desc())
+            .limit(30)
+        )
+    ).all()
     return await _out(session, await session.get(GmailAccount, user.id), list(msgs))
 
 
@@ -227,13 +271,19 @@ async def _message(session: AsyncSession, user: User, msg_id: int) -> GmailMessa
 
 
 @router.post("/messages/{msg_id}/assign", response_model=GmailMessageOut)
-async def assign(msg_id: int, body: AssignRequest, user: User = Depends(current_user),
-                 session: AsyncSession = Depends(get_session), settings: Settings = Depends(get_settings)):
+async def assign(
+    msg_id: int,
+    body: AssignRequest,
+    user: User = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
     msg = await _message(session, user, msg_id)
     if msg.action != "unmatched":
         raise HTTPException(400, "This email is already linked to a job")
-    job = await session.scalar(select(Job).where(Job.id == body.job_id, Job.user_id == user.id)
-                               .options(selectinload(Job.events)))
+    job = await session.scalar(
+        select(Job).where(Job.id == body.job_id, Job.user_id == user.id).options(selectinload(Job.events))
+    )
     if not job:
         raise HTTPException(404, "Job not found")
     acc = await _account(session, user)
@@ -241,15 +291,19 @@ async def assign(msg_id: int, body: AssignRequest, user: User = Depends(current_
         try:
             gmail = await gsync.open_gmail(client, settings, acc)
         except oauth.GmailAuthError as e:
-            raise HTTPException(400, str(e))
+            raise HTTPException(400, str(e)) from e
         await gsync.act(session, gmail, acc, msg, job)
     await session.commit()
     return (await _out(session, acc, [msg]))[0]
 
 
 @router.post("/messages/{msg_id}/undo", response_model=GmailMessageOut)
-async def undo(msg_id: int, user: User = Depends(current_user), session: AsyncSession = Depends(get_session),
-               settings: Settings = Depends(get_settings)):
+async def undo(
+    msg_id: int,
+    user: User = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
     msg = await _message(session, user, msg_id)
     if msg.action in ("undone", "unmatched"):
         raise HTTPException(400, "Nothing to undo")
@@ -260,7 +314,7 @@ async def undo(msg_id: int, user: User = Depends(current_user), session: AsyncSe
             try:
                 gmail = await gsync.open_gmail(client, settings, acc)
             except oauth.GmailAuthError as e:
-                raise HTTPException(400, str(e))
+                raise HTTPException(400, str(e)) from e
         await gsync.undo(session, gmail, msg)
     await session.commit()
     return (await _out(session, acc, [msg]))[0]

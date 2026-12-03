@@ -3,6 +3,7 @@
 Revision ID: 0007
 Revises: 0006
 """
+
 import sqlalchemy as sa
 from alembic import op
 
@@ -20,8 +21,9 @@ def upgrade() -> None:
         sa.Column("data", sa.JSON, nullable=False),
         sa.Column("fetched_at", sa.DateTime(timezone=True), nullable=False),
     )
-    op.alter_column("user_settings", "sources",
-                    server_default='["linkedin", "jsearch", "greenhouse", "lever", "ashby"]')
+    op.alter_column(
+        "user_settings", "sources", server_default='["linkedin", "jsearch", "greenhouse", "lever", "ashby"]'
+    )
     # Turn LinkedIn on for existing users
     op.execute(
         """UPDATE user_settings SET sources = ('["linkedin"]'::jsonb || sources::jsonb)::json
@@ -30,9 +32,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute(
-        """UPDATE user_settings SET sources = (sources::jsonb - 'linkedin')::json"""
-    )
+    op.execute("""UPDATE user_settings SET sources = (sources::jsonb - 'linkedin')::json""")
     op.alter_column("user_settings", "sources", server_default='["jsearch", "greenhouse", "lever", "ashby"]')
     op.drop_table("posting_cache")
     op.drop_column("collection_runs", "stats")

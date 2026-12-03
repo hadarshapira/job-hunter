@@ -1,6 +1,6 @@
 """Settings, company boards and job collection endpoints."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -57,10 +57,20 @@ async def _out(session: AsyncSession, s) -> SettingsOut:
         cached = await session.get(GeoCache, normalize_place(s.home_label))
         label = cached.label if cached else s.home_label
     return SettingsOut(
-        home_label=s.home_label, work_modes=s.work_modes, max_km_onsite=s.max_km_onsite, max_km_hybrid=s.max_km_hybrid,
-        title_keywords=s.title_keywords, exclude_keywords=s.exclude_keywords, senior_only=s.senior_only,
-        skip_agencies=s.skip_agencies, sources=ingest.enabled_sources(s), ai_grading=s.ai_grading, ai_available=ai_match.available(),
-        home_found=label, home_lat=s.home_lat, home_lon=s.home_lon,
+        home_label=s.home_label,
+        work_modes=s.work_modes,
+        max_km_onsite=s.max_km_onsite,
+        max_km_hybrid=s.max_km_hybrid,
+        title_keywords=s.title_keywords,
+        exclude_keywords=s.exclude_keywords,
+        senior_only=s.senior_only,
+        skip_agencies=s.skip_agencies,
+        sources=ingest.enabled_sources(s),
+        ai_grading=s.ai_grading,
+        ai_available=ai_match.available(),
+        home_found=label,
+        home_lat=s.home_lat,
+        home_lon=s.home_lon,
     )
 
 
@@ -72,7 +82,9 @@ async def get_user_settings(user: User = Depends(current_user), session: AsyncSe
 
 
 @router.put("/settings", response_model=SettingsOut)
-async def put_user_settings(body: SettingsIn, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
+async def put_user_settings(
+    body: SettingsIn, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)
+):
     modes = [m for m in body.work_modes if m in MODES]
     if not modes:
         raise HTTPException(422, "Choose at least one work mode")
@@ -123,14 +135,23 @@ class CompanyIn(BaseModel):
 async def list_companies(user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
     rows = (await session.scalars(select(Company).order_by(Company.name))).all()
     return [
-        CompanyOut(id=c.id, ats=c.ats, slug=c.slug, name=c.name, mine=c.added_by == user.id,
-                   ok=not c.last_error, last_error=c.last_error)
+        CompanyOut(
+            id=c.id,
+            ats=c.ats,
+            slug=c.slug,
+            name=c.name,
+            mine=c.added_by == user.id,
+            ok=not c.last_error,
+            last_error=c.last_error,
+        )
         for c in rows
     ]
 
 
 @router.post("/companies", response_model=CompanyOut, status_code=201)
-async def add_company(body: CompanyIn, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
+async def add_company(
+    body: CompanyIn, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)
+):
     ref = boards.board_from_url(body.board)
     if not ref:
         raise HTTPException(422, "Paste a Greenhouse, Lever or Ashby careers link (e.g. https://jobs.lever.co/company)")
@@ -142,17 +163,19 @@ async def add_company(body: CompanyIn, user: User = Depends(current_user), sessi
         async with httpx.AsyncClient(timeout=20, headers={"User-Agent": USER_AGENT}) as client:
             postings = await boards.fetch_board(client, company)
     except httpx.HTTPError:
-        raise HTTPException(422, f"Couldn't read the {ats.title()} board '{slug}'. Check the link.")
+        raise HTTPException(422, f"Couldn't read the {ats.title()} board '{slug}'. Check the link.") from None
     if not body.name and postings:
         company.name = postings[0].job.company or company.name
-    company.last_ok_at = datetime.now(timezone.utc)
+    company.last_ok_at = datetime.now(UTC)
     session.add(company)
     await session.commit()
     return CompanyOut(id=company.id, ats=ats, slug=slug, name=company.name, mine=True, ok=True, last_error="")
 
 
 @router.delete("/companies/{company_id}", status_code=204)
-async def delete_company(company_id: int, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
+async def delete_company(
+    company_id: int, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)
+):
     company = await session.get(Company, company_id)
     if not company or company.added_by != user.id:
         raise HTTPException(404, "Company not found (you can only remove companies you added)")
@@ -190,7 +213,7 @@ async def collect_status(user: User = Depends(current_user), session: AsyncSessi
 
 
 def _age(ts: datetime) -> timedelta:
-    return datetime.now(timezone.utc) - (ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc))
+    return datetime.now(UTC) - (ts if ts.tzinfo else ts.replace(tzinfo=UTC))
 
 
 async def _run_for(user_id: int) -> None:
