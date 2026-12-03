@@ -1,10 +1,11 @@
-"""Read Inbox mail, update job statuses and file job emails under the user's labels.
+"""Read new mail, update job statuses and file job emails under the user's labels.
 
-Runs every 5 minutes in the worker and from the "Check now" button. Every check reads the whole
-Inbox of the last RECHECK hours (not only mail that came since the last check), so an email the rules
-missed once is looked at again after the rules are fixed. The first check after connecting looks back
-LOOKBACK days, so replies that came just before connecting count too. Only job emails are stored, and
-only their sender, subject, date and what was done.
+Runs every 5 minutes in the worker and from the "Check now" button. Every check reads all mail of the
+last RECHECK hours, in the Inbox or not (an email you archived or filed yourself still counts), so an
+email the rules missed once is looked at again after the rules are fixed. If checks failed or didn't run
+for longer (laptop off, no network), the next check that works goes back to the last check that worked.
+The first check after connecting looks back LOOKBACK days, so replies that came just before connecting
+count too. Only job emails are stored, and only their sender, subject, date and what was done.
 """
 
 import logging
@@ -27,7 +28,8 @@ from app.services.gmail.match import best_job, guess, score
 log = logging.getLogger("jobhunter.gmail")
 MOVE_KINDS = {CONFIRMATION, REJECTION}  # interview emails stay in the Inbox
 LOOKBACK = timedelta(days=14)  # how far back the first check after connecting reads
-RECHECK = timedelta(hours=24)  # every check reads the whole Inbox this far back (always covers all of today)
+RECHECK = timedelta(hours=24)  # every check reads all mail this far back (always covers all of today)
+SEARCH = "-in:sent -in:drafts -in:chats"  # any folder or label except what you wrote (spam and trash are left out by Gmail)
 
 # Never move a job backwards: which statuses each kind of email may change
 _FROM = {
@@ -144,15 +146,15 @@ async def sync_account(session: AsyncSession, client: httpx.AsyncClient, setting
     summary = {"checked": 0, "job_emails": 0, "updated": 0, "unmatched": 0}
     try:
         gmail = await open_gmail(client, settings, account)
-        # Which messages to look at: everything in the Inbox from the last RECHECK hours (emails already
-        # handled are skipped below). The first check after connecting goes back LOOKBACK days, and if
-        # checks stopped for a while (laptop off) it goes back to the last check.
+        # Which messages to look at: all mail from the last RECHECK hours (emails already handled are
+        # skipped below). The first check after connecting goes back LOOKBACK days, and if checks stopped
+        # or failed for a while (laptop off, no network) it goes back to the last check that worked.
         since = datetime.now(timezone.utc) - RECHECK
         if account.last_sync_at is None:
             since = _aware(account.connected_at) - LOOKBACK
         elif _aware(account.last_sync_at) < since:
             since = _aware(account.last_sync_at) - timedelta(minutes=10)
-        ids = await gmail.search_ids(f"in:inbox after:{int(since.timestamp())}")
+        ids = await gmail.search_ids(f"{SEARCH} after:{int(since.timestamp())}")
         done = set((await session.scalars(select(GmailMessage.gmail_id).where(
             GmailMessage.user_id == account.user_id, GmailMessage.gmail_id.in_(ids)))).all()) if ids else set()
         oldest = _aware(account.connected_at) - LOOKBACK
@@ -174,12 +176,12 @@ async def sync_account(session: AsyncSession, client: httpx.AsyncClient, setting
                 summary["unmatched" if msg.action == "unmatched" else "updated"] += 1
             await session.commit()
         account.last_error = ""
+        account.last_sync_at = datetime.now(timezone.utc)  # only a check that worked moves the window on
     except oauth.GmailAuthError as e:
         account.last_error = str(e)
     except httpx.HTTPError as e:
         account.last_error = f"Gmail check failed ({e.__class__.__name__}); it will try again"
         log.warning("gmail sync user=%s failed: %r", account.user_id, e)
-    account.last_sync_at = datetime.now(timezone.utc)
     await session.commit()
     return summary
 

@@ -151,12 +151,13 @@ Model and effort: `AI_MODEL` (default `claude-sonnet-5-5`) and `AI_EFFORT` (`med
 1. *Settings → Gmail → **Connect Gmail*** → `GET /api/gmail/connect` sends you to Google, asking for **gmail.modify**. That permission lets the app read mail and change labels; it can't send or delete mail.
 2. Google sends you back to `/api/gmail/callback`. The request carries a signed, 15-minute `state` that ties it to your session.
 3. The refresh token is **encrypted** (key derived from `SECRET_KEY`) and saved in `gmail_accounts`.
-4. The **first check** reads your Inbox from the **last 14 days** (`sync.LOOKBACK`), so a reply that came just before you connected still counts.
+4. The **first check** reads your mail from the **last 14 days** (`sync.LOOKBACK`), so a reply that came just before you connected still counts.
 
 ### Every check
 Every 5 minutes for all users (`worker.py`), or **Check now** (`POST /api/gmail/sync`):
 
-1. **Which mail:** everything in the Inbox from the **last 24 hours** (`sync.RECHECK`), read or unread, not only mail that arrived since the last check. So an email the rules missed once is looked at again by the next check after the rules are fixed. If checks stopped for longer (laptop off) it goes back to the last check. Mail that was already handled, mail you sent yourself, and mail older than the 14-day window are skipped.
+1. **Which mail:** all mail from the **last 24 hours** (`sync.RECHECK`), read or unread, in the Inbox or not: an email you archived or filed under a label yourself still counts (`sync.SEARCH`; sent mail, drafts, spam and trash are left out). It's not only mail that arrived since the last check, so an email the rules missed once is looked at again by the next check after the rules are fixed. If checks stopped or **failed** for longer (laptop off, no network), the next check that works goes back to the **last check that worked**: a failed check doesn't move the window on. If Gmail says there were too many requests in a minute (a long catch-up), the check waits and tries again. Mail that was already handled, mail you sent yourself, and mail older than the 14-day window are skipped.
+   - **Text of an email:** the plain-text part, or the HTML part when the plain part is only a stub (LinkedIn's "Your application to … at …" rejections put the actual answer only in the HTML).
 2. **Is it a job email?** (`classify.py`, English and Hebrew rules). It must mention an application, position, role or candidacy. Job alerts and "jobs you may like" newsletters are ignored. Then it checks, in this order:
    - **Rejection:** "unfortunately", "not moving forward", "לצערנו"… Sentences like "*if* you're not selected" or "we can't reply to *every* applicant" don't count.
    - **Interview invitation:** "we'd like to schedule a call", a Calendly link, "נשמח לזמן אותך"… "*If* your profile fits *we'll contact you*" doesn't count.

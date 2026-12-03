@@ -74,6 +74,8 @@ def _mail(subject: str, text: str, name: str = "", addr: str = "no-reply@greenho
 @pytest.mark.parametrize("mail,company,title", [
     (_mail("Alex, your application was sent to Globex", "Your application was sent to Globex", addr="jobs-noreply@linkedin.com"),
      "Globex", ""),
+    (_mail("Your application to Senior Data Platform Engineer at Northwind", "Your update from Northwind",
+           addr="jobs-noreply@linkedin.com"), "Northwind", "Senior Data Platform Engineer"),
     (_mail("Thanks for applying", "Thank you for applying for the Senior Data Engineer position at Riskified.", "Riskified Careers"),
      "Riskified", "Senior Data Engineer"),
     (_mail("Application received", "We got your application.", "Dana Levi", "dana@payoneer.com"), "Payoneer", ""),
@@ -97,14 +99,17 @@ class FakeGoogle:
         self.modified: list[tuple[str, list, list]] = []
         self.revoked = False
         self.refresh_ok = True
+        self.down = False  # no network: every Gmail call fails
+        self.searches: list[str] = []
 
-    def add(self, mid, subject, text, sender="Wix Careers <no-reply@greenhouse.io>", minutes_ago=0, thread=None):
+    def add(self, mid, subject, text, sender="Wix Careers <no-reply@greenhouse.io>", minutes_ago=0, thread=None,
+            labels=("INBOX",), html=None):
         when = datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)
         self.inbox[mid] = {
-            "id": mid, "threadId": thread or f"t{mid}", "labelIds": ["INBOX"], "internalDate": str(int(when.timestamp() * 1000)),
+            "id": mid, "threadId": thread or f"t{mid}", "labelIds": list(labels), "internalDate": str(int(when.timestamp() * 1000)),
             "payload": {"mimeType": "multipart/alternative",
                         "headers": [{"name": "From", "value": sender}, {"name": "Subject", "value": subject}],
-                        "parts": [_part(text), _part(f"<p>{text}</p>", "text/html")]},
+                        "parts": [_part(text), _part(html or f"<p>{text}</p>", "text/html")]},
         }
 
     def handler(self, req: httpx.Request) -> httpx.Response:
@@ -117,15 +122,18 @@ class FakeGoogle:
         if url.startswith(oauth.REVOKE_URL):
             self.revoked = True
             return httpx.Response(200)
+        if self.down:
+            raise httpx.ConnectError("[Errno -2] Name or service not known")
         assert req.headers["Authorization"] == "Bearer at"
         base = "/gmail/v1/users/me"
         if path == f"{base}/profile":
             return httpx.Response(200, json={"emailAddress": "me@gmail.com", "historyId": "1"})
-        if path == f"{base}/messages":  # search: supports "in:inbox after:<unix seconds>"
+        if path == f"{base}/messages":  # search: supports "in:inbox", "-in:sent" and "after:<unix seconds>"
             q = req.url.params["q"]
+            self.searches.append(q)
             after = int(q.split("after:")[1].split()[0]) if "after:" in q else 0
-            hits = [m for m, d in self.inbox.items()
-                    if "INBOX" in d["labelIds"] and int(d["internalDate"]) // 1000 >= after]
+            hits = [m for m, d in self.inbox.items() if int(d["internalDate"]) // 1000 >= after
+                    and ("in:inbox" not in q or "INBOX" in d["labelIds"]) and ("-in:sent" not in q or "SENT" not in d["labelIds"])]
             return httpx.Response(200, json={"messages": [{"id": m} for m in hits]})
         if path.startswith(f"{base}/messages/") and path.endswith("/modify"):
             mid = path.split("/")[-2]
@@ -250,6 +258,55 @@ async def test_every_check_rereads_todays_inbox(authed, google, monkeypatch):
     r = (await authed.post("/api/gmail/sync")).json()
     assert r["job_emails"] == 1 and r["updated"] == 1
     assert (await job(authed, jid))["status"] == "rejected"
+
+
+async def test_mail_outside_the_inbox_counts(authed, google):
+    # A reply you archived or filed under a label yourself before the check ran; mail you sent doesn't count
+    jid = await add_job(authed, "Data Engineer", "Contoso", status="applied")
+    await connect(authed, google)
+    google.add("1", "Your application with Contoso", "This position has been filled and we are no longer reviewing applications.",
+               sender="no-reply@contoso.example", labels=("Label_7",))
+    google.add("2", "Re: Contoso", "Unfortunately, we will not be moving forward with your application.",
+               sender="me@gmail.com", labels=("SENT",))
+    r = (await authed.post("/api/gmail/sync")).json()
+    assert r["checked"] == 1 and r["updated"] == 1
+    assert (await job(authed, jid))["status"] == "rejected"
+
+
+async def test_failed_checks_dont_skip_mail(authed, maker, google):
+    # No network for two days: when checks work again they read everything since the last check that worked
+    jid = await add_job(authed, "Data Engineer", "Contoso", status="applied")
+    await connect(authed, google)
+    await authed.post("/api/gmail/sync")
+    async with maker() as s:
+        acc = (await s.scalars(select(GmailAccount))).one()
+        acc.last_sync_at = datetime.now(timezone.utc) - timedelta(days=3)
+        await s.commit()
+    google.down = True
+    r = (await authed.post("/api/gmail/sync")).json()
+    assert "Gmail check failed" in r["error"]
+    google.down = False
+    google.add("1", "Thank you from Contoso", "Unfortunately, we decided to move forward with other candidates.",
+               sender="Team Contoso <jobs@contoso.example>", minutes_ago=60 * 48)
+    r = (await authed.post("/api/gmail/sync")).json()
+    assert r["updated"] == 1 and (await job(authed, jid))["status"] == "rejected"
+
+
+async def test_linkedin_rejection_read_from_html(authed, google):
+    # LinkedIn's plain-text part is only a stub; the rejection itself is in the HTML part
+    jid = await add_job(authed, "Senior Data Platform Engineer", "Contoso", status="applied")
+    await add_job(authed, "Senior Data Engineer", "Globex")  # only in LinkedIn's "Top jobs" list below the reply
+    await connect(authed, google)
+    stub = "Your update from Contoso\n\nThis email was intended for Alex\nLearn why we included this: https://www.linkedin.com/help/x"
+    html = ("<p>Your update from Contoso</p><p>Senior Data Platform Engineer</p><p>Contoso · Tel Aviv</p><p>Applied on Nov 19</p>"
+            "<p>Thank you for your interest in the Senior Data Platform Engineer position at Contoso in Tel Aviv. "
+            "Unfortunately, we will not be moving forward with your application, but we appreciate your time and interest "
+            "in Contoso.</p><p>Regards,<br>Contoso</p><p>Top jobs looking for your skills</p>"
+            "<p>Senior Data Engineer</p><p>Globex · Tel Aviv</p>")
+    google.add("1", "Your application to Senior Data Platform Engineer at Contoso", stub,
+               sender="LinkedIn <jobs-noreply@linkedin.com>", html=html)
+    r = (await authed.post("/api/gmail/sync")).json()
+    assert r["updated"] == 1 and (await job(authed, jid))["status"] == "rejected"
 
 
 async def test_never_moves_backwards_but_still_files_email(authed, google):
