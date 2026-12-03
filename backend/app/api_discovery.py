@@ -29,6 +29,7 @@ class SettingsIn(BaseModel):
     title_keywords: list[str] = Field(default_factory=list, max_length=15)
     exclude_keywords: list[str] = Field(default_factory=list, max_length=30)
     senior_only: bool = False
+    skip_agencies: bool = True
     sources: list[str] = Field(default_factory=lambda: list(COLLECT_SOURCES))
     ai_grading: bool = False
 
@@ -58,7 +59,7 @@ async def _out(session: AsyncSession, s) -> SettingsOut:
     return SettingsOut(
         home_label=s.home_label, work_modes=s.work_modes, max_km_onsite=s.max_km_onsite, max_km_hybrid=s.max_km_hybrid,
         title_keywords=s.title_keywords, exclude_keywords=s.exclude_keywords, senior_only=s.senior_only,
-        sources=ingest.enabled_sources(s), ai_grading=s.ai_grading, ai_available=ai_match.available(),
+        skip_agencies=s.skip_agencies, sources=ingest.enabled_sources(s), ai_grading=s.ai_grading, ai_available=ai_match.available(),
         home_found=label, home_lat=s.home_lat, home_lon=s.home_lon,
     )
 
@@ -95,6 +96,9 @@ async def put_user_settings(body: SettingsIn, user: User = Depends(current_user)
     s.title_keywords, s.exclude_keywords, s.senior_only = titles, _clean_list(body.exclude_keywords), body.senior_only
     s.sources = sources
     s.ai_grading = body.ai_grading
+    s.skip_agencies = body.skip_agencies
+    if s.skip_agencies:
+        await ingest.remove_agency_jobs(session, user.id)
     await matching.rescore_all(session, user.id)
     await session.commit()
     return await _out(session, s)

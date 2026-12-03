@@ -5,13 +5,13 @@ import logging
 from datetime import datetime, timezone
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.collectors import Posting
 from app.collectors import boards, jsearch, linkedin
 from app.models import COLLECT_SOURCES, CollectionRun, Company, Event, Job, Status, User, UserProfile, UserSettings
-from app.services import availability, matching
+from app.services import agencies, availability, matching
 from app.services.dedup import dedup_key, loose_key
 from app.services.filters import location_decision, title_matches
 from app.services.geo import geocode, haversine_km, in_israel
@@ -170,6 +170,9 @@ async def _add_for_user(
             note(p.source, "location")
             continue
         job, problems = assess(p.job)
+        if s.skip_agencies and agencies.is_agency(job.company, job.description):
+            note(p.source, "agency")
+            continue
         if is_duplicate(job, p.lat, p.lon):
             note(p.source, "duplicate")
             continue  # same job already in the feed or saved from another source/link
@@ -205,6 +208,18 @@ async def _add_for_user(
     return added
 
 
+async def remove_agency_jobs(session: AsyncSession, user_id: int) -> int:
+    """Delete this user's recruitment-agency jobs that are still "new". Jobs the user saved, applied to
+    or archived are theirs and stay. Returns how many were removed."""
+    rows = (await session.execute(select(Job.id, Job.company, Job.description).where(
+        Job.user_id == user_id, Job.status == Status.new))).all()
+    ids = [r.id for r in rows if agencies.is_agency(r.company, r.description or "")]
+    if ids:
+        await session.execute(delete(Event).where(Event.job_id.in_(ids)))
+        await session.execute(delete(Job).where(Job.user_id == user_id, Job.id.in_(ids)))
+    return len(ids)
+
+
 async def collect(
     maker: async_sessionmaker, user_ids: list[int] | None = None, *, client: httpx.AsyncClient | None = None,
     remove_closed: bool = False,
@@ -236,6 +251,8 @@ async def collect(
 
             for s in all_settings:
                 funnel: dict = {}
+                if s.skip_agencies:
+                    await remove_agency_jobs(session, s.user_id)  # e.g. a newly listed agency
                 added = await _add_for_user(session, s.user_id, s, postings, funnel)
                 run = runs[s.user_id]
                 run.stats = {"sources": funnel, "linkedin": shared}
