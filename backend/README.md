@@ -18,6 +18,7 @@ app/
 ├── api_discovery.py     /api/settings, /api/companies, /api/find-jobs: search settings and "Find jobs now"
 ├── api_profile.py       /api/profile*: CV upload, skills, years; /api/jobs/{id}/match
 ├── api_gmail.py         /api/gmail/*: connect, check now, label names, recent emails, assign, undo, disconnect
+├── api_push.py          /api/notifications/*: push status, add/remove this device, send a test
 │
 ├── collectors/          Where jobs are found (each returns Posting objects)
 │   ├── __init__.py        Posting = ParsedJob + source + id + url (+ coordinates)
@@ -43,9 +44,11 @@ app/
 │       ├── client.py        Minimal Gmail API client and message parsing
 │       ├── classify.py      Is it a confirmation / rejection / interview email? (EN + HE rules)
 │       ├── match.py         Which job an email is about; company/title guess
-│       └── sync.py          The Gmail check: read new mail, act on jobs, label, undo
+│       └── sync.py          The Gmail check: read new mail, act on jobs, label, notify, undo
+│   └── push.py            Web Push: queue notifications on the session, send after commit
 │
-└── tools/diagnose.py    CLI: how a job link imports (see docs/parsers.md)
+├── tools/diagnose.py    CLI: how a job link imports (see docs/parsers.md)
+└── tools/vapid.py       CLI: make the Web Push key pair for .env
 
 migrations/versions/     0001…0009, one file per database change
 tests/                   pytest; conftest.py gives an in-memory DB and a signed-in client

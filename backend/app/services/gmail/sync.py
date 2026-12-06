@@ -19,6 +19,7 @@ from sqlalchemy.orm import selectinload
 from app.config import Settings, get_settings
 from app.models import (
     DEFAULT_LABEL_APPLIED,
+    DEFAULT_LABEL_INTERVIEW,
     DEFAULT_LABEL_REJECTED,
     Event,
     GmailAccount,
@@ -27,7 +28,7 @@ from app.models import (
     Status,
     UserSettings,
 )
-from app.services import matching
+from app.services import matching, push
 from app.services.dedup import dedup_key
 from app.services.gmail import oauth
 from app.services.gmail.classify import CONFIRMATION, INTERVIEW, LABELS, REJECTION, classify
@@ -35,7 +36,7 @@ from app.services.gmail.client import Gmail, Mail
 from app.services.gmail.match import best_job, guess, score
 
 log = logging.getLogger("jobhunter.gmail")
-MOVE_KINDS = {CONFIRMATION, REJECTION}  # interview emails stay in the Inbox
+MOVE_KINDS = {CONFIRMATION, REJECTION, INTERVIEW}  # each kind is moved out of the Inbox to its own label
 LOOKBACK = timedelta(days=14)  # how far back the first check after connecting reads
 RECHECK = timedelta(hours=24)  # every check reads all mail this far back (always covers all of today)
 SEARCH = (
@@ -56,6 +57,7 @@ def labels_of(us: UserSettings | None) -> dict[str, str]:
     return {
         CONFIRMATION: (us.gmail_label_applied if us else "") or DEFAULT_LABEL_APPLIED,
         REJECTION: (us.gmail_label_rejected if us else "") or DEFAULT_LABEL_REJECTED,
+        INTERVIEW: (us.gmail_label_interview if us else "") or DEFAULT_LABEL_INTERVIEW,
     }
 
 
@@ -133,6 +135,21 @@ async def _jobs(session: AsyncSession, user_id: int) -> list[Job]:
 
 async def handle(session: AsyncSession, gmail: Gmail, account: GmailAccount, mail: Mail) -> GmailMessage | None:
     kind = classify(mail.subject, mail.text, _sender(mail))
+    if (
+        kind is None
+        and mail.thread_id
+        and await session.scalar(
+            select(GmailMessage.id)
+            .where(
+                GmailMessage.user_id == account.user_id,
+                GmailMessage.thread_id == mail.thread_id,
+                GmailMessage.kind == INTERVIEW,
+                GmailMessage.job_id.is_not(None),
+            )
+            .limit(1)
+        )
+    ):
+        kind = INTERVIEW  # a reply in an interview thread ("see you Wednesday") goes with it
     if kind is None:
         return None  # not a job email: nothing is stored
     jobs = await _jobs(session, account.user_id)
@@ -184,8 +201,50 @@ async def handle(session: AsyncSession, gmail: Gmail, account: GmailAccount, mai
         await session.flush()
         msg.action = "created_job"
     if job is not None:
+        before = job.status if msg.action != "created_job" else None
         await act(session, gmail, account, msg, job)
+        _notify(session, account, msg, job, before, (await kind_labels(session, account.user_id))[kind])
+    else:
+        push.queue(
+            session,
+            push.Note(
+                account.user_id,
+                f"{LABELS[kind]}: which job?",
+                f"“{msg.subject}” from {_who(msg)}. Pick the job in Settings → Gmail.",
+                "/settings#gmail",
+                tag=f"mail-{msg.gmail_id}",
+            ),
+        )
     return msg
+
+
+def _who(msg: GmailMessage) -> str:
+    return msg.sender.split("<")[0].strip() or msg.sender
+
+
+def _notify(
+    session: AsyncSession, account: GmailAccount, msg: GmailMessage, job: Job, before: str | None, label: str
+) -> None:
+    """Tell the user's devices what the email changed: the job's status and where the email went."""
+    lines = []
+    if msg.action == "created_job":
+        lines.append(f"New job added as {job.status}")
+    elif before is not None and job.status != before:
+        lines.append(f"Status: {before} → {job.status}")
+    if msg.moved:
+        lines.append(f"Email moved to {label}")
+    if not lines:
+        return
+    push.queue(
+        session,
+        push.Note(
+            account.user_id,
+            f"{job.company or job.title}: {LABELS[msg.kind]}",
+            "\n".join([*lines, f"“{msg.subject}”"]),
+            f"/jobs/{job.id}",
+            tag=f"mail-{msg.gmail_id}",
+        ),
+    )
 
 
 async def sync_account(
@@ -235,6 +294,7 @@ async def sync_account(
                 summary["job_emails"] += 1
                 summary["unmatched" if msg.action == "unmatched" else "updated"] += 1
             await session.commit()
+            await push.send_queued(session)
         account.last_error = ""
         account.last_sync_at = datetime.now(UTC)  # only a check that worked moves the window on
     except oauth.GmailAuthError as e:

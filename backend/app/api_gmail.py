@@ -38,14 +38,17 @@ class GmailStatus(BaseModel):
 
 
 class LabelNames(BaseModel):
-    """The Gmail labels confirmations and rejections are moved to. "A/B" is label B nested under A."""
+    """The Gmail labels job emails are moved to. "A/B" is label B nested under A."""
 
     confirmation: str
     rejection: str
+    interview: str | None = None  # left out (an app from before interview labels) = keep the current one
 
-    @field_validator("confirmation", "rejection")
+    @field_validator("confirmation", "rejection", "interview")
     @classmethod
-    def _clean(cls, v: str) -> str:
+    def _clean(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
         v = "/".join(p.strip() for p in v.strip().strip("/").split("/") if p.strip())
         if not v:
             raise ValueError("Label name can't be empty")
@@ -125,8 +128,11 @@ async def save_labels(
         us = UserSettings(user_id=user.id)
         session.add(us)
     us.gmail_label_applied, us.gmail_label_rejected = body.confirmation, body.rejection
+    if body.interview is not None:
+        us.gmail_label_interview = body.interview
     await session.commit()
-    return body
+    labels = gsync.labels_of(us)
+    return LabelNames(confirmation=labels["confirmation"], rejection=labels["rejection"], interview=labels["interview"])
 
 
 @router.get("/connect")

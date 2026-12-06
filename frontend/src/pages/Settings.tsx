@@ -211,6 +211,8 @@ export default function SettingsPage() {
 
       <GmailSection />
 
+      <NotificationsSection />
+
       <Companies />
     </>
   )
@@ -418,7 +420,7 @@ function GmailSection() {
         <h2 className="font-medium">Gmail</h2>
         <p className="text-sm text-muted">
           Every 5 minutes it reads your Inbox from the last 24 hours, read or unread (the first check also reads the last 14 days). &ldquo;We got your application&rdquo; marks the job Applied and
-          moves the email to <b>{s.labels?.confirmation}</b>; rejections mark it Rejected and move to <b>{s.labels?.rejection}</b>. Interview invitations mark the job Interview and stay in your Inbox. Other mail isn&rsquo;t touched or saved.
+          moves the email to <b>{s.labels?.confirmation}</b>; rejections mark it Rejected and move to <b>{s.labels?.rejection}</b>; interview invitations (and the replies in their thread) mark it Interview and move to <b>{s.labels?.interview}</b>. Other mail isn&rsquo;t touched or saved.
         </p>
       </div>
       {notice && (
@@ -493,13 +495,105 @@ function GmailSection() {
   )
 }
 
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
+
+/** The server's public key, as the bytes pushManager.subscribe() wants. */
+function keyBytes(base64url: string) {
+  const b64 = (base64url + '='.repeat((4 - (base64url.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/')
+  return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+}
+
+/** Push notifications on this phone or browser: one switch per device. */
+function NotificationsSection() {
+  const qc = useQueryClient()
+  const status = useQuery({ queryKey: ['push'], queryFn: api.pushStatus })
+  const [sub, setSub] = useState<PushSubscription | null | undefined>(undefined) // undefined = still checking
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!pushSupported()) return setSub(null)
+    navigator.serviceWorker.ready
+      .then((reg) => reg.pushManager.getSubscription())
+      .then((s) => {
+        setSub(s)
+        if (s) api.pushSubscribe(s.toJSON()).catch(() => {}) // make sure the server still knows this device
+      })
+      .catch(() => setSub(null))
+  }, [])
+
+  const turnOn = useMutation({
+    mutationFn: async () => {
+      setError('')
+      if ((await Notification.requestPermission()) !== 'granted') throw new Error('Notifications are blocked for this site. Allow them in the browser’s site settings, then try again.')
+      const reg = await navigator.serviceWorker.ready
+      const s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(status.data!.public_key) })
+      await api.pushSubscribe(s.toJSON())
+      setSub(s)
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['push'] }),
+    onError: (e: Error) => setError(e.message),
+  })
+  const turnOff = useMutation({
+    mutationFn: async () => {
+      setError('')
+      if (!sub) return
+      await api.pushUnsubscribe(sub.endpoint)
+      await sub.unsubscribe()
+      setSub(null)
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['push'] }),
+    onError: (e: Error) => setError(e.message),
+  })
+  const test = useMutation({ mutationFn: api.pushTest, onError: (e: Error) => setError(e.message) })
+
+  if (status.isPending) return null
+  if (status.isError) return <section className="card mt-6 p-4 text-sm text-danger">{status.error.message}</section>
+  const s = status.data
+  const others = s.devices - (sub ? 1 : 0)
+
+  return (
+    <section id="notifications" className="card mt-6 grid gap-3 p-4">
+      <div>
+        <h2 className="font-medium">Notifications</h2>
+        <p className="text-sm text-muted">
+          A notification on your phone or computer whenever a job email changes a job&rsquo;s status or moves the email to one of your Gmail labels,
+          and when an email needs you to pick its job. Changes you make yourself in the app don&rsquo;t notify. Turn it on in each browser or installed app you want them on.
+        </p>
+      </div>
+      {!s.enabled ? (
+        <p className="text-sm text-warn">Notifications aren&rsquo;t set up on the server yet (VAPID keys in .env).</p>
+      ) : !pushSupported() ? (
+        <p className="text-sm text-warn">This browser can&rsquo;t get notifications. On iPhone, add JobHunter to the Home Screen first and open it from there.</p>
+      ) : sub === undefined ? null : (
+        <div className="flex flex-wrap items-center gap-2">
+          {sub ? (
+            <>
+              <span className="text-sm text-ok">✓ On for this device</span>
+              <button type="button" className="btn-primary" disabled={test.isPending} onClick={() => test.mutate()}>
+                {test.isPending ? 'Sending…' : 'Send a test'}
+              </button>
+              <button type="button" className="btn-ghost" disabled={turnOff.isPending} onClick={() => turnOff.mutate()}>Turn off here</button>
+            </>
+          ) : (
+            <button type="button" className="btn-primary" disabled={turnOn.isPending} onClick={() => turnOn.mutate()}>
+              {turnOn.isPending ? 'Turning on…' : 'Turn on for this device'}
+            </button>
+          )}
+          {others > 0 && <span className="text-sm text-muted">· on for {others} other device{others > 1 ? 's' : ''}</span>}
+        </div>
+      )}
+      {error && <p className="text-sm text-danger">{error}</p>}
+    </section>
+  )
+}
+
 /** The Gmail labels job emails are moved to. Each user names their own; "A/B" nests B under A. */
 function GmailLabelNames({ current, onSaved }: { current: GmailStatus['labels']; onSaved: () => void }) {
-  const initial: GmailLabels = { confirmation: current.confirmation ?? '', rejection: current.rejection ?? '' }
+  const initial: GmailLabels = { confirmation: current.confirmation ?? '', rejection: current.rejection ?? '', interview: current.interview ?? '' }
   const [draft, setDraft] = useState(initial)
-  useEffect(() => setDraft(initial), [current.confirmation, current.rejection]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setDraft(initial), [current.confirmation, current.rejection, current.interview]) // eslint-disable-line react-hooks/exhaustive-deps
   const save = useMutation({ mutationFn: api.gmailSaveLabels, onSuccess: onSaved })
-  const changed = draft.confirmation !== initial.confirmation || draft.rejection !== initial.rejection
+  const changed = draft.confirmation !== initial.confirmation || draft.rejection !== initial.rejection || draft.interview !== initial.interview
   const field = (key: keyof GmailLabels, title: string) => (
     <label className="grid flex-1 gap-1 text-sm">
       {title}
@@ -513,6 +607,7 @@ function GmailLabelNames({ current, onSaved }: { current: GmailStatus['labels'];
       <div className="mt-2 flex flex-col gap-2 sm:flex-row">
         {field('confirmation', 'Application received')}
         {field('rejection', 'Rejection')}
+        {field('interview', 'Interview')}
       </div>
       <div className="mt-2 flex items-center gap-3">
         <button type="button" className="btn-primary" disabled={!changed || save.isPending} onClick={() => save.mutate(draft)}>

@@ -106,6 +106,7 @@ DEFAULT_EXCLUDE = ["junior", "intern", "student", "graduate"]
 # Gmail labels job emails are moved to. "A/B" is label B nested under A. Each user can rename them in Settings.
 DEFAULT_LABEL_APPLIED = "Job search/Applied"
 DEFAULT_LABEL_REJECTED = "Job search/Rejected"
+DEFAULT_LABEL_INTERVIEW = "Job search/Interview"
 # Sources the job search can use; manual adds and pasted links are always allowed
 COLLECT_SOURCES = ["linkedin", "jsearch", "greenhouse", "lever", "ashby"]
 
@@ -130,6 +131,7 @@ class UserSettings(Base):
     ai_grading: Mapped[bool] = mapped_column(Boolean, default=False)  # grade jobs with Claude (costs per job)
     gmail_label_applied: Mapped[str] = mapped_column(String(200), default=DEFAULT_LABEL_APPLIED)
     gmail_label_rejected: Mapped[str] = mapped_column(String(200), default=DEFAULT_LABEL_REJECTED)
+    gmail_label_interview: Mapped[str] = mapped_column(String(200), default=DEFAULT_LABEL_INTERVIEW)
     # Jobs list company filter: "" = off, "only" = show just these companies, "hide" = leave them out
     company_filter_mode: Mapped[str] = mapped_column(String(10), default="")
     company_filter: Mapped[list] = mapped_column(JSON, default=list)
@@ -265,4 +267,18 @@ class GmailMessage(Base):
     moved: Mapped[bool] = mapped_column(Boolean, default=False)  # moved out of the Inbox to the label
     company_guess: Mapped[str] = mapped_column(String(200), default="")
     title_guess: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class PushSubscription(Base):
+    """A browser or installed app that gets push notifications for this user (Web Push, see services/push.py)."""
+
+    __tablename__ = "push_subscriptions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    endpoint: Mapped[str] = mapped_column(Text, unique=True)  # the browser's push service address
+    p256dh: Mapped[str] = mapped_column(String(200))
+    auth: Mapped[str] = mapped_column(String(100))
+    device: Mapped[str] = mapped_column(String(300), default="")  # browser name, to show in Settings
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
