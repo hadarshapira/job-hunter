@@ -96,6 +96,7 @@ async def test_lnkd_in_short_link():
 
 # --- Quality rules that protect every site, not only LinkedIn ---
 
+
 def test_quality_cleans_preview_title_and_site_company():
     from app.services.importer import parse_job_html
 
@@ -148,7 +149,9 @@ async def test_reimport_updates_job_and_keeps_tracking(authed, monkeypatch):
         return job
 
     monkeypatch.setattr(api_module, "fetch_and_parse", fake_fetch)
-    first = (await authed.post("/api/jobs/import", json={"url": "https://www.linkedin.com/jobs/view/4488761918/"})).json()
+    first = (
+        await authed.post("/api/jobs/import", json={"url": "https://www.linkedin.com/jobs/view/4488761918/"})
+    ).json()
     assert not first["complete"] and "Description" in first["job"]["parse_issues"]
     job_id = first["job"]["id"]
     await authed.patch(f"/api/jobs/{job_id}", json={"status": "applied", "notes": "keep me"})

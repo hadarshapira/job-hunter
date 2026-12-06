@@ -1,5 +1,3 @@
-import json
-
 import httpx
 
 from app.models import WorkMode
@@ -28,8 +26,14 @@ LEVER_JOB = {
 }
 ASHBY_BOARD = {
     "jobs": [
-        {"id": "11111111-2222-3333-4444-555555555555", "title": "Staff Data Engineer", "location": "Israel",
-         "workplaceType": "Remote", "descriptionPlain": "dbt + Snowflake", "publishedAt": "2026-11-01T00:00:00Z"}
+        {
+            "id": "11111111-2222-3333-4444-555555555555",
+            "title": "Staff Data Engineer",
+            "location": "Israel",
+            "workplaceType": "Remote",
+            "descriptionPlain": "dbt + Snowflake",
+            "publishedAt": "2026-11-01T00:00:00Z",
+        }
     ]
 }
 

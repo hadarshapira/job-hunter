@@ -8,7 +8,7 @@ from app.collectors import linkedin
 from app.models import Job
 from app.services import geo, ingest
 from app.services.filters import title_matches
-from tests.test_discovery import PLACES, TLV, seed
+from tests.test_discovery import PLACES, seed
 
 
 def card(job_id: str, title: str, company: str, location: str, posted: str = "2026-11-14") -> str:
@@ -93,15 +93,18 @@ def test_parse_cards():
     assert cards[1].url == "https://www.linkedin.com/jobs/view/333/"
 
 
-@pytest.mark.parametrize("title,ok", [
-    ("Data Engineering Team Lead", True),     # "engineer" also matches "engineering"
-    ("Senior Data Engineers", True),
-    ("מהנדס/ת דאטה", True),                    # Hebrew title
-    ("מהנדס נתונים בכיר", True),
-    ("Database Administrator", False),         # "data" doesn't match "database"
-    ("Data Engineering Internship", False),    # "intern" also excludes "internship"
-    ("Internal Data Platform Engineer", True), # ...but not "internal"
-])
+@pytest.mark.parametrize(
+    "title,ok",
+    [
+        ("Data Engineering Team Lead", True),  # "engineer" also matches "engineering"
+        ("Senior Data Engineers", True),
+        ("מהנדס/ת דאטה", True),  # Hebrew title
+        ("מהנדס נתונים בכיר", True),
+        ("Database Administrator", False),  # "data" doesn't match "database"
+        ("Data Engineering Internship", False),  # "intern" also excludes "internship"
+        ("Internal Data Platform Engineer", True),  # ...but not "internal"
+    ],
+)
 def test_wider_title_matching(title, ok):
     assert title_matches(title, ["data engineer", "data platform"], ["intern"], False) is ok
 
@@ -126,6 +129,7 @@ async def test_linkedin_collection(maker, fast_geo):
 
     async with maker() as s:
         from app.models import CollectionRun
+
         run = await s.scalar(select(CollectionRun).where(CollectionRun.user_id == uid))
     li = run.stats["sources"]["linkedin"]
     assert li["found"] == 3 and li["added"] == 2 and li["location"] == 1

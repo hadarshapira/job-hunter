@@ -10,6 +10,7 @@ Prints which extractor handled it, the parsed fields and the quality issues.
 import argparse
 import asyncio
 import json
+from pathlib import Path
 
 import httpx
 
@@ -27,27 +28,28 @@ async def main() -> None:
         if args.save:
             raw = await client.get(args.url)
             path = f"/tmp/{args.save}.html"
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(raw.text)
+            await asyncio.to_thread(Path(path).write_text, raw.text, encoding="utf-8")
             print(f"saved {len(raw.text)} chars to {path}")
 
-    print(json.dumps(
-        {
-            "extractor": job.extra.get("extractor"),
-            "complete": job.complete,
-            "issues": job.issues,
-            "title": job.title,
-            "company": job.company,
-            "location": job.location,
-            "work_mode": str(job.work_mode),
-            "salary": job.salary,
-            "posted_at": str(job.posted_at),
-            "description_chars": len(job.description),
-            "description_start": job.description[:300],
-        },
-        indent=2,
-        ensure_ascii=False,
-    ))
+    print(
+        json.dumps(
+            {
+                "extractor": job.extra.get("extractor"),
+                "complete": job.complete,
+                "issues": job.issues,
+                "title": job.title,
+                "company": job.company,
+                "location": job.location,
+                "work_mode": str(job.work_mode),
+                "salary": job.salary,
+                "posted_at": str(job.posted_at),
+                "description_chars": len(job.description),
+                "description_start": job.description[:300],
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
 
 
 if __name__ == "__main__":

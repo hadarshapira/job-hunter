@@ -1,5 +1,5 @@
 import logging
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
 import httpx
@@ -54,7 +54,7 @@ def _apply_status(job: Job, new: Status) -> None:
     job.status = new
     job.events.append(Event(kind="status", text=f"{old} → {new}"))
     if new == Status.applied and not job.applied_at:
-        job.applied_at = datetime.now(timezone.utc)
+        job.applied_at = datetime.now(UTC)
         if not job.follow_up_on:
             job.follow_up_on = date.today() + timedelta(days=FOLLOW_UP_DAYS)
     if new in RESPONDED | {Status.ghosted, Status.archived}:
@@ -150,7 +150,9 @@ async def get_company_filter(user: User = Depends(current_user), session: AsyncS
 
 
 @router.put("/company-filter", response_model=CompanyFilter)
-async def put_company_filter(body: CompanyFilter, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
+async def put_company_filter(
+    body: CompanyFilter, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)
+):
     """Save the jobs list company filter. It's kept on the account, so phone and desktop share it."""
     names: dict[str, str] = {}
     for c in body.companies:
@@ -185,7 +187,9 @@ async def create_job(body: JobCreate, user: User = Depends(current_user), sessio
 
 
 @router.post("/jobs/import", response_model=ImportResult)
-async def import_job(body: ImportRequest, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
+async def import_job(
+    body: ImportRequest, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)
+):
     url = str(body.url)
     existing = await session.scalar(select(Job.id).where(Job.user_id == user.id, Job.url == url))
     if existing:
@@ -193,7 +197,7 @@ async def import_job(body: ImportRequest, user: User = Depends(current_user), se
     try:
         parsed = await fetch_and_parse(url)
     except httpx.HTTPError as exc:
-        raise HTTPException(422, f"Could not fetch that page: {exc.__class__.__name__}")
+        raise HTTPException(422, f"Could not fetch that page: {exc.__class__.__name__}") from exc
 
     key = dedup_key(parsed.title, parsed.company, parsed.location)
     if parsed.complete and parsed.company:
@@ -228,7 +232,9 @@ def _log_issues(url: str, parsed) -> None:
     if parsed.issues:
         log.warning(
             "import_quality host=%s extractor=%s issues=%s",
-            httpx.URL(url).host, parsed.extra.get("extractor"), "; ".join(parsed.issues),
+            httpx.URL(url).host,
+            parsed.extra.get("extractor"),
+            "; ".join(parsed.issues),
         )
 
 
@@ -241,7 +247,7 @@ async def reimport_job(job_id: int, user: User = Depends(current_user), session:
     try:
         parsed = await fetch_and_parse(job.url)
     except httpx.HTTPError as exc:
-        raise HTTPException(422, f"Could not fetch that page: {exc.__class__.__name__}")
+        raise HTTPException(422, f"Could not fetch that page: {exc.__class__.__name__}") from exc
     changed = []
     for field in ("title", "company", "location", "description", "salary", "posted_at"):
         new = getattr(parsed, field)
@@ -254,8 +260,10 @@ async def reimport_job(job_id: int, user: User = Depends(current_user), session:
     job.parse_issues = "\n".join(parsed.issues)
     job.dedup_key = dedup_key(job.title, job.company, job.location)
     await matching.apply_one(session, job)
-    job.events.append(Event(kind="note", text="Re-imported: " + (", ".join(changed) + " updated" if changed else "no changes")))
-    job.updated_at = datetime.now(timezone.utc)
+    job.events.append(
+        Event(kind="note", text="Re-imported: " + (", ".join(changed) + " updated" if changed else "no changes"))
+    )
+    job.updated_at = datetime.now(UTC)
     await session.commit()
     _log_issues(job.url, parsed)
     return ImportResult(job=await _load(session, user, job_id), complete=parsed.complete)
@@ -281,7 +289,7 @@ async def update_job(
         _apply_status(job, Status(new_status))
     if {"title", "description", "work_mode"} & changes.keys():
         await matching.apply_one(session, job)
-    job.updated_at = datetime.now(timezone.utc)
+    job.updated_at = datetime.now(UTC)
     await session.commit()
     return await _load(session, user, job_id)
 
@@ -292,7 +300,7 @@ async def add_note(
 ):
     job = await _load(session, user, job_id)
     job.events.append(Event(kind="note", text=body.text.strip()))
-    job.updated_at = datetime.now(timezone.utc)
+    job.updated_at = datetime.now(UTC)
     await session.commit()
     return await _load(session, user, job_id)
 
@@ -310,16 +318,28 @@ async def stats(user: User = Depends(current_user), session: AsyncSession = Depe
     by_status = dict((await session.execute(select(Job.status, func.count()).where(mine).group_by(Job.status))).all())
     by_source = dict((await session.execute(select(Job.source, func.count()).where(mine).group_by(Job.source))).all())
     applied_total = await session.scalar(select(func.count()).where(mine, Job.applied_at.is_not(None))) or 0
-    responded = await session.scalar(
-        select(func.count()).where(mine, Job.applied_at.is_not(None), Job.status.in_([s.value for s in RESPONDED]))
-    ) or 0
-    due = await session.scalar(
-        select(func.count()).where(mine, Job.follow_up_on.is_not(None), Job.follow_up_on <= date.today())
-    ) or 0
+    responded = (
+        await session.scalar(
+            select(func.count()).where(mine, Job.applied_at.is_not(None), Job.status.in_([s.value for s in RESPONDED]))
+        )
+        or 0
+    )
+    due = (
+        await session.scalar(
+            select(func.count()).where(mine, Job.follow_up_on.is_not(None), Job.follow_up_on <= date.today())
+        )
+        or 0
+    )
     # The "New for you" badge follows the company filter, like the list it opens
-    new = await session.scalar(_by_company(
-        select(func.count()).select_from(Job).where(mine, Job.status == Status.new), await _company_filter(session, user)
-    )) or 0
+    new = (
+        await session.scalar(
+            _by_company(
+                select(func.count()).select_from(Job).where(mine, Job.status == Status.new),
+                await _company_filter(session, user),
+            )
+        )
+        or 0
+    )
     return Stats(
         new=new,
         by_status=by_status,

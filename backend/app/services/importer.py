@@ -15,7 +15,9 @@ from selectolax.lexbor import LexborHTMLParser as HTMLParser
 
 from app.models import WorkMode
 
-USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+)
 
 
 @dataclass
@@ -137,8 +139,10 @@ def parse_job_html(html: str) -> ParsedJob | None:
         company = org.get("name", "") if isinstance(org, dict) else str(org)
         description = html_to_text(item.get("description", ""))
         location = _location(item)
-        mode = WorkMode.remote if item.get("jobLocationType") == "TELECOMMUTE" else guess_work_mode(
-            item.get("title", ""), location, description
+        mode = (
+            WorkMode.remote
+            if item.get("jobLocationType") == "TELECOMMUTE"
+            else guess_work_mode(item.get("title", ""), location, description)
         )
         return ParsedJob(
             title=unescape(item.get("title", "")).strip() or "Untitled job",

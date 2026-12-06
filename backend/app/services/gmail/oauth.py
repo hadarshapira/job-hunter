@@ -1,6 +1,7 @@
 """Google OAuth for Gmail: sign-in link, code exchange, token refresh and revoke, token encryption."""
 
 import base64
+import contextlib
 import hashlib
 from urllib.parse import urlencode
 
@@ -51,25 +52,33 @@ def auth_url(settings: Settings, redirect_uri: str, state: str, login_hint: str 
 
 
 async def exchange_code(client: httpx.AsyncClient, settings: Settings, code: str, redirect_uri: str) -> dict:
-    r = await client.post(TOKEN_URL, data={
-        "code": code,
-        "client_id": settings.google_client_id,
-        "client_secret": settings.google_client_secret,
-        "redirect_uri": redirect_uri,
-        "grant_type": "authorization_code",
-    }, timeout=30)
+    r = await client.post(
+        TOKEN_URL,
+        data={
+            "code": code,
+            "client_id": settings.google_client_id,
+            "client_secret": settings.google_client_secret,
+            "redirect_uri": redirect_uri,
+            "grant_type": "authorization_code",
+        },
+        timeout=30,
+    )
     if r.status_code != 200:
         raise GmailAuthError(f"Google didn't accept the sign-in ({r.status_code})")
     return r.json()
 
 
 async def access_token(client: httpx.AsyncClient, settings: Settings, refresh_token: str) -> str:
-    r = await client.post(TOKEN_URL, data={
-        "refresh_token": refresh_token,
-        "client_id": settings.google_client_id,
-        "client_secret": settings.google_client_secret,
-        "grant_type": "refresh_token",
-    }, timeout=30)
+    r = await client.post(
+        TOKEN_URL,
+        data={
+            "refresh_token": refresh_token,
+            "client_id": settings.google_client_id,
+            "client_secret": settings.google_client_secret,
+            "grant_type": "refresh_token",
+        },
+        timeout=30,
+    )
     if r.status_code in (400, 401):
         raise GmailAuthError("Gmail access was removed or expired. Connect Gmail again.")
     r.raise_for_status()
@@ -77,7 +86,5 @@ async def access_token(client: httpx.AsyncClient, settings: Settings, refresh_to
 
 
 async def revoke(client: httpx.AsyncClient, refresh_token: str) -> None:
-    try:
+    with contextlib.suppress(httpx.HTTPError):  # best effort; the stored token is deleted anyway
         await client.post(REVOKE_URL, data={"token": refresh_token}, timeout=15)
-    except httpx.HTTPError:
-        pass  # best effort; the stored token is deleted anyway

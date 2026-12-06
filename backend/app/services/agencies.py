@@ -13,15 +13,43 @@ import re
 
 # Known agencies in Israel. Their names alone don't say "agency" ("קבוצת יעל תוכנה", "Gotfriends").
 KNOWN = [
-    "Experis", "Manpower", "ManpowerGroup", "מנפאואר", "Adecco", "Randstad", "Hays", "Michael Page", "Robert Half",
-    "Gotfriends", "גוטפרנדס", "Ethosia", "אתוסיה", "Nisha", "נישה", "Adam Total", "Adamtotal", "אדם טוטל",
-    "Yael Group", "Yael Software", "Yael Korentec", "קבוצת יעל", "יעל תוכנה", "comblack", "קומבלק", "SQLink",
-    "Allstars", "Allstars-IT", "Recruitx", "Horizon Technologies",
+    "Experis",
+    "Manpower",
+    "ManpowerGroup",
+    "מנפאואר",
+    "Adecco",
+    "Randstad",
+    "Hays",
+    "Michael Page",
+    "Robert Half",
+    "Gotfriends",
+    "גוטפרנדס",
+    "Ethosia",
+    "אתוסיה",
+    "Nisha",
+    "נישה",
+    "Adam Total",
+    "Adamtotal",
+    "אדם טוטל",
+    "Yael Group",
+    "Yael Software",
+    "Yael Korentec",
+    "קבוצת יעל",
+    "יעל תוכנה",
+    "comblack",
+    "קומבלק",
+    "SQLink",
+    "Allstars",
+    "Allstars-IT",
+    "Recruitx",
+    "Horizon Technologies",
 ]
 
 _NAME = re.compile(
     r"השמה|גיוס|כו?ח[ -]אדם|\brecruit|\bstaffing\b|\bplacements?\b|head ?hunt|\bhuman capital\b|\bpersonnel\b|"
-    r"\btalent (acquisition|solutions|partners)\b|\bhr (solutions|services)\b", re.I)
+    r"\btalent (acquisition|solutions|partners)\b|\bhr (solutions|services)\b",
+    re.I,
+)
 
 _OPENING = re.compile(
     r"\b(for|on behalf of) (our|a|an) (client|customer)\b|\bour client\b|\bclient company\b|"
@@ -33,7 +61,8 @@ _OPENING = re.compile(
     r"חברת השמה|משרד השמה|לקוח(ה)? שלנו|ללקוח(ה)? (שלנו|מוביל)|לחברת לקוח|עבור לקוח|"
     r"(^|\s)ל(חברת|חברה|ארגון) (הייטק |היי-טק |תוכנה |סטארט-?אפ |פינטק |ביטחוני(ת)? |ממשלתי |פיננסי |בינלאומי(ת)? )?"
     r"(גדול(ה)?|מוביל(ה)?|ותיק(ה)?|בינלאומי(ת)?|ממשלתי|ביטחוני(ת)?|פיננסי|גלובלי(ת)?)",
-    re.I)
+    re.I,
+)
 
 
 def _key(name: str) -> str:

@@ -22,8 +22,12 @@ def fake_ai(monkeypatch):
     async def fake_call(system: str, user_text: str) -> ai_match.AIGrade:
         calls.append((system, user_text))
         return ai_match.AIGrade(
-            score=91, verdict="strong", summary="Core data engineering role that matches the CV.",
-            strengths=["Airflow pipelines"], gaps=["No Kafka"], dealbreakers=[],
+            score=91,
+            verdict="strong",
+            summary="Core data engineering role that matches the CV.",
+            strengths=["Airflow pipelines"],
+            gaps=["No Kafka"],
+            dealbreakers=[],
         )
 
     monkeypatch.setattr(ai_match, "_call", fake_call)
