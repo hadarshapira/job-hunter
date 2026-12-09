@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { NavLink, Route, Routes } from 'react-router-dom'
+import { NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { api, AuthError } from './api'
+import ErrorBoundary from './ErrorBoundary'
 import AddJob from './pages/AddJob'
 import JobDetail from './pages/JobDetail'
 import Jobs from './pages/Jobs'
@@ -28,6 +29,7 @@ function Icon({ d }: { d: string }) {
 export default function App() {
   const qc = useQueryClient()
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
+  const location = useLocation()
 
   if (me.isPending) return <div className="grid h-dvh place-items-center text-muted">Loading…</div>
   if (me.error instanceof AuthError) return <Login />
@@ -85,6 +87,8 @@ export default function App() {
       </aside>
 
       <main className="mx-auto w-full min-w-0 max-w-5xl px-4 pb-28 pt-[max(1rem,env(safe-area-inset-top))] md:px-8 md:pb-10 md:pt-8">
+        {/* A crash in one page shows an error card there; the menu still works, and changing page tries again */}
+        <ErrorBoundary key={location.pathname}>
         <Routes>
           <Route path="/" element={<Jobs />} />
           <Route path="/tracker" element={<Tracker />} />
@@ -93,6 +97,7 @@ export default function App() {
           <Route path="/jobs/:id" element={<JobDetail />} />
           <Route path="/settings" element={<SettingsPage />} />
         </Routes>
+        </ErrorBoundary>
       </main>
 
       {/* Phone bottom bar */}

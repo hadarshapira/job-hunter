@@ -165,12 +165,15 @@ The scheduled search and Gmail checks only run while the PC is on:
 docker compose logs api --since 30m             # requests, import problems
 docker compose logs worker --since 2h           # scheduled search and Gmail checks
 docker compose logs api | Select-String import_quality    # links that imported badly
+docker compose logs api | Select-String "client error"    # crashes in the browser/phone app, with page and device
 ```
 
 | Problem | Check / fix |
 |---|---|
 | App says "Can't reach the JobHunter server" | `docker compose ps`: are `api` and `web` up? Is Docker Desktop running? `docker compose up -d --wait` |
 | Phone can't open the app | Tailscale on in the phone and on the PC? `tailscale serve status` on the PC |
+| Phone shows an old version, or no new data | The phone is off the tailnet (`tailscale status` shows it *offline*), so the installed app runs its saved copy. Android allows one VPN at a time: another VPN app turns Tailscale off. |
+| A page shows "Something went wrong on this page" | The message on the card says what broke; the same error, with the page and device, is in `docker compose logs api` ("client error"). |
 | Code change has no effect | You didn't rebuild: `docker compose up -d --build --wait` |
 | "Find jobs now" finds nothing new | Open *Last search report* under the button: it shows per source how many were found and why they were left out (title / distance / duplicate). Widen titles or distance in Settings. |
 | LinkedIn error "limiting requests" | Normal now and then. It stops politely and continues next run. Don't run searches back to back. |

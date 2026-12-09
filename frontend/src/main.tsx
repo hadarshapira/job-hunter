@@ -5,7 +5,10 @@ import { BrowserRouter } from 'react-router-dom'
 import { registerSW } from 'virtual:pwa-register'
 import { AuthError } from './api'
 import App from './App'
+import ErrorBoundary, { reportGlobalErrors } from './ErrorBoundary'
 import './index.css'
+
+reportGlobalErrors()
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -33,7 +36,9 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <App />
+        <ErrorBoundary>
+          <App />
+        </ErrorBoundary>
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,
