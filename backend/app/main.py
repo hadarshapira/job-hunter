@@ -4,7 +4,7 @@ import logging
 
 from fastapi import FastAPI
 
-from app import api, api_discovery, api_gmail, api_profile, auth
+from app import api, api_discovery, api_gmail, api_profile, api_push, auth
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
@@ -14,6 +14,7 @@ app.include_router(api.router)
 app.include_router(api_discovery.router)
 app.include_router(api_profile.router)
 app.include_router(api_gmail.router)
+app.include_router(api_push.router)
 
 
 @app.get("/api/health")

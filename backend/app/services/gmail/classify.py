@@ -118,6 +118,13 @@ _INVITE = _rx(
     r"שיחת (היכרות|טלפון|סינון)",
     r"מתי (נוח|תהיה זמין|תהיי זמינה)",
     r"זימון ל(ראיון|שיחה)",
+    # An interview already booked: scheduling tools' confirmations, reminders, "Phone interview on Dec 9"
+    r"\binterview\b.{0,40}\b(is|has been|was) (confirmed|scheduled|booked)",
+    r"\bupcoming\b.{0,40}\binterview",
+    r"\binterview (on|at) (mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d)",
+    r"\binterview (confirmation|reminder)\b",
+    r"(הראיון|השיחה) (שלך |שלנו )?(נקבע|נקבעה|אושר|אושרה)",
+    r"תזכורת (ל|על )?(ה)?ראיון",
 )
 # "If your experience fits, we'll contact you to schedule an interview" is not an invitation
 _CONDITIONAL = _rx(

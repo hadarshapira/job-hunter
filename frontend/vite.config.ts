@@ -29,6 +29,7 @@ export default defineConfig({
         ],
       },
       workbox: {
+        importScripts: ['push-sw.js'], // push notifications (public/push-sw.js)
         navigateFallbackDenylist: [/^\/api/],
         cleanupOutdatedCaches: true,
         skipWaiting: true,

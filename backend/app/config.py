@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     ai_model: str = "claude-sonnet-5-5"
     ai_effort: str = "medium"  # how hard the model thinks: low | medium | high
+    # Web Push keys (python -m app.tools.vapid makes a pair; empty = notifications off)
+    vapid_public_key: str = ""
+    vapid_private_key: str = ""
+    # Who runs this server, sent to the push services: "mailto:..." or an https address (empty = public_url)
+    vapid_subject: str = ""
     cookie_secure: bool = False
     session_days: int = 30
 

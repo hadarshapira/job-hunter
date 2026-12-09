@@ -123,6 +123,24 @@ def gmail_secret(monkeypatch):
             INTERVIEW,
         ),
         ("ראיון עבודה", "היי, נשמח לזמן אותך לראיון לתפקיד Data Engineer. מתי נוח לך?", INTERVIEW),
+        (
+            "Your phone interview at Contoso for Senior Data Engineer (R123)",
+            "Dec\n09\nWed\n\nYour phone interview at Contoso is Confirmed!\nHi Alex! Here are the details for your upcoming "
+            "30 minute phone interview. If you need to reschedule or cancel your interview, please let us know.",
+            INTERVIEW,
+        ),
+        (
+            "Re: Phone Interview on Dec 9 - Data Engineer",
+            "Hi Alex,\n\nNo problem at all. I'll call you via WhatsApp at the scheduled time. If I call your regular number "
+            "by mistake, just call me back.",
+            INTERVIEW,
+        ),
+        ("תזכורת לראיון", "שלום, הראיון שלך לתפקיד Data Engineer נקבע ליום שלישי בשעה 10:00.", INTERVIEW),
+        (
+            "Thank you for interviewing",
+            "Thanks for your interview on Monday. Unfortunately we decided to move forward with other candidates.",
+            REJECTION,
+        ),
         ("New jobs for you", "Data Engineer at Wix and 10 more jobs you may be interested in. Apply now.", None),
         ("Your weekly digest", "Here's what happened on GitHub this week.", None),
         ("Your application was viewed by Wix", "Your application was viewed by Wix for Data Engineer.", None),
@@ -375,15 +393,43 @@ async def test_confirmation_rejection_interview(authed, google):
     ids = {lb["name"]: lb["id"] for lb in google.labels}
     assert google.inbox["1"]["labelIds"] == [ids["Job search/Applied"]]
     assert google.inbox["2"]["labelIds"] == [ids["Job search/Rejected"]]
-    assert "Job search" in ids  # the parent label exists, so Gmail shows the two nested under it
-    assert google.inbox["3"]["labelIds"] == ["INBOX"]  # interview stays in the Inbox
+    assert "Job search" in ids  # the parent label exists, so Gmail shows the three nested under it
+    assert google.inbox["3"]["labelIds"] == [ids["Job search/Interview"]]
     assert google.inbox["4"]["labelIds"] == ["INBOX"]
-    assert len(google.labels) == 4  # INBOX + parent + two sub-labels, each made once
+    assert len(google.labels) == 5  # INBOX + parent + three sub-labels, each made once
 
     # Nothing is done twice; the emails put back in the Inbox are not handled again
     google.inbox["1"]["labelIds"] = ["INBOX"]
     again = (await authed.post("/api/gmail/sync")).json()
-    assert again["job_emails"] == 0 and len(google.modified) == 2
+    assert again["job_emails"] == 0 and len(google.modified) == 3
+
+
+async def test_reply_in_interview_thread_follows_it(authed, google):
+    """A recruiter's reply in an interview thread ("see you then") is filed with the interview, even without keywords."""
+    jid = await add_job(authed, "Data Platform Engineer", "Claroty", status="applied")
+    await connect(authed, google)
+    google.add(
+        "1",
+        "Interview with Claroty",
+        "We'd like to invite you to an interview for the Data Platform Engineer role.",
+        sender="Noa from Claroty <noa@claroty.com>",
+        thread="t-claroty",
+    )
+    await authed.post("/api/gmail/sync")
+    google.add(
+        "2",
+        "Re: Interview with Claroty",
+        "Great, talk to you then!",
+        sender="Noa from Claroty <noa@claroty.com>",
+        thread="t-claroty",
+    )
+    google.add("3", "Re: Lunch", "Great, talk to you then!", sender="friend@gmail.com", thread="t-lunch")
+    r = (await authed.post("/api/gmail/sync")).json()
+    assert r["job_emails"] == 1
+    ids = {lb["name"]: lb["id"] for lb in google.labels}
+    assert google.inbox["2"]["labelIds"] == [ids["Job search/Interview"]]
+    assert google.inbox["3"]["labelIds"] == ["INBOX"]
+    assert (await job(authed, jid))["status"] == "interview"
 
 
 async def test_every_check_rereads_todays_inbox(authed, google, monkeypatch):
@@ -609,12 +655,23 @@ async def test_other_users_cannot_see_or_touch_your_emails(authed, maker, google
 async def test_custom_label_names(authed, google):
     """Each user picks their own label names; undo takes off the label and its parent."""
     st = (await authed.get("/api/gmail/status")).json()
-    assert st["labels"] == {"confirmation": "Job search/Applied", "rejection": "Job search/Rejected"}
+    assert st["labels"] == {
+        "confirmation": "Job search/Applied",
+        "rejection": "Job search/Rejected",
+        "interview": "Job search/Interview",
+    }
     bad = await authed.put("/api/gmail/labels", json={"confirmation": " / ", "rejection": "x"})
     assert bad.status_code == 422
+    # An older app that doesn't send the interview label keeps the current one
     r = await authed.put("/api/gmail/labels", json={"confirmation": " Work / Applied ", "rejection": "Work/No"})
-    assert r.json() == {"confirmation": "Work/Applied", "rejection": "Work/No"}
-    assert (await authed.get("/api/gmail/status")).json()["labels"]["rejection"] == "Work/No"
+    assert r.json() == {"confirmation": "Work/Applied", "rejection": "Work/No", "interview": "Job search/Interview"}
+    r = await authed.put(
+        "/api/gmail/labels",
+        json={"confirmation": "Work/Applied", "rejection": "Work/No", "interview": "Work/Interview"},
+    )
+    assert r.json()["interview"] == "Work/Interview"
+    labels = (await authed.get("/api/gmail/status")).json()["labels"]
+    assert labels["rejection"] == "Work/No" and labels["interview"] == "Work/Interview"
 
     wix = await add_job(authed, "Senior Data Engineer", "Wix")
     await connect(authed, google)

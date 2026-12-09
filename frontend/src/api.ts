@@ -163,6 +163,12 @@ export interface GmailStatus {
 export interface GmailLabels {
   confirmation: string
   rejection: string
+  interview: string
+}
+export interface PushStatus {
+  enabled: boolean
+  public_key: string
+  devices: number
 }
 export type GmailKind = 'confirmation' | 'rejection' | 'interview'
 export interface GmailMessage {
@@ -274,6 +280,10 @@ export const api = {
   gmailSync: () => req<{ checked: number; job_emails: number; updated: number; unmatched: number; error: string }>('/gmail/sync', { method: 'POST' }),
   gmailDisconnect: () => req<void>('/gmail/disconnect', { method: 'POST' }),
   gmailSaveLabels: (l: GmailLabels) => req<GmailLabels>('/gmail/labels', { method: 'PUT', body: json(l) }),
+  pushStatus: () => req<PushStatus>('/notifications'),
+  pushSubscribe: (sub: PushSubscriptionJSON) => req<PushStatus>('/notifications/devices', { method: 'POST', body: json(sub) }),
+  pushUnsubscribe: (endpoint: string) => req<PushStatus>('/notifications/devices/remove', { method: 'POST', body: json({ endpoint }) }),
+  pushTest: () => req<{ sent: number }>('/notifications/test', { method: 'POST' }),
   gmailMessages: () => req<GmailMessage[]>('/gmail/messages'),
   gmailAssign: (id: number, jobId: number) => req<GmailMessage>(`/gmail/messages/${id}/assign`, { method: 'POST', body: json({ job_id: jobId }) }),
   gmailUndo: (id: number) => req<GmailMessage>(`/gmail/messages/${id}/undo`, { method: 'POST' }),

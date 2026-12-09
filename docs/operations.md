@@ -29,6 +29,8 @@ Secrets live only in `.env`, which git ignores, so never commit it. Start from `
 | `JSEARCH_API_KEY` | RapidAPI key for JSearch (Google for Jobs) | JSearch skipped; LinkedIn + company boards only |
 | `ANTHROPIC_API_KEY` | Claude API key (console.anthropic.com) for the AI match grade | Only the rule-based grade |
 | `CONTACT_EMAIL` | Contact address on the public home + privacy pages (Google's OAuth review needs one). Read when `web` is built: `docker compose up -d --build web` | "the owner of this copy" |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Web Push key pair for notifications. Make one with `docker compose exec api python -m app.tools.vapid`. **Changing them turns notifications off on every device** (turn them on again in Settings). | Notifications off |
+| `VAPID_SUBJECT` | Who runs the server, sent to the push services: `mailto:you@example.com` or an https address | `PUBLIC_URL` |
 | `SIGNUP_ENABLED` | `false` stops new accounts | `true` |
 | `COOKIE_SECURE` | `true` once served only over HTTPS | `false` |
 

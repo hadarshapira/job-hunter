@@ -9,6 +9,7 @@ This document follows each feature from the button you press to the rows saved i
 - [5. Tracking an application](#5-tracking-an-application)
 - [6. Gmail: updating jobs from your email](#6-gmail-updating-jobs-from-your-email)
 - [7. What runs on a schedule](#7-what-runs-on-a-schedule)
+- [8. Push notifications](#8-push-notifications)
 
 ---
 
@@ -161,7 +162,8 @@ Every 5 minutes for all users (`worker.py`), or **Check now** (`POST /api/gmail/
    - **Text of an email:** the plain-text part, or the HTML part when the plain part is only a stub (LinkedIn's "Your application to … at …" rejections put the actual answer only in the HTML).
 2. **Is it a job email?** (`classify.py`, English and Hebrew rules). It must mention an application, position, role or candidacy. Job alerts and "jobs you may like" newsletters are ignored. Then it checks, in this order:
    - **Rejection:** "unfortunately", "not moving forward", "לצערנו"… Sentences like "*if* you're not selected" or "we can't reply to *every* applicant" don't count.
-   - **Interview invitation:** "we'd like to schedule a call", a Calendly link, "נשמח לזמן אותך"… "*If* your profile fits *we'll contact you*" doesn't count.
+   - **Interview invitation:** "we'd like to schedule a call", a Calendly link, "נשמח לזמן אותך"… "*If* your profile fits *we'll contact you*" doesn't count. An interview already booked counts too: a scheduling tool's "your phone interview is confirmed", "your upcoming interview", "Phone interview on Dec 9", "הראיון שלך נקבע".
+   - **A reply in an interview thread** that matches none of these ("great, talk to you then") is treated as interview mail when the thread already has an interview email linked to a job, so it's filed with the rest of the conversation.
    - **Application received:** "thank you for applying", "we received your application", "קיבלנו את קורות החיים"…
    - None of these → not stored at all.
 3. **Which job is it about?** (`match.py`). Each of your jobs gets points: same email thread as a job already linked +10, company in the sender's domain +3, in the sender's name +3, in the subject +3 (or body +2), job title in the text +3 (or most of its words +1). The job wins if it has 3+ points and is clearly ahead. If several jobs at one company are close, the one whose status fits the email wins; a rejection, for example, goes to a job you applied to. Still unclear → **unmatched**.
@@ -170,14 +172,15 @@ Every 5 minutes for all users (`worker.py`), or **Check now** (`POST /api/gmail/
    | Email | Status change (only forward, never back) | Gmail |
    |---|---|---|
    | Application received | new / saved → **applied** | moved to your *Application received* label (out of the Inbox) |
-   | Interview invitation | new / saved / applied / screening → **interview** | stays in the Inbox |
+   | Interview invitation | new / saved / applied / screening → **interview** | moved to your *Interview* label |
    | Rejection | anything except offer / rejected → **rejected** | moved to your *Rejection* label |
 
    The job's timeline gets "Rejection email from …" with a link to the email. A confirmation for a company that isn't in your jobs creates the job (source **email**) and marks it applied. Mail stays unread; the app never marks mail as read.
 5. Only job emails are stored (`gmail_messages`): sender, subject, date, kind and what was done. Never the body.
+6. **Push notification** (section 8) to each of your devices: "Claroty: Interview invitation · Status: applied → interview · Email moved to Job search/Interview", opening the job when tapped. An unmatched email notifies "which job?" and opens Settings → Gmail. Sent after the email's changes are saved.
 
 ### In Settings → Gmail
-- **Gmail label names:** where confirmations and rejections are moved. Defaults are *Job search/Applied* and *Job search/Rejected*; each user can rename them (`PUT /api/gmail/labels`, stored in `user_settings`). "/" nests a label under another; labels are created in Gmail when first needed. Renaming affects only emails moved afterwards.
+- **Gmail label names:** where confirmations, rejections and interview emails are moved. Defaults are *Job search/Applied*, *Job search/Rejected* and *Job search/Interview*; each user can rename them (`PUT /api/gmail/labels`, stored in `user_settings`). "/" nests a label under another; labels are created in Gmail when first needed. Renaming affects only emails moved afterwards.
 - **Recent job emails:** what each email did, with **Undo**. Undo puts the status back, moves the email back to the Inbox, and removes a job the email created.
 - **Unmatched** emails get a *Which job is this about?* list and **Link to job** (`POST /api/gmail/messages/{id}/assign`).
 - **Disconnect:** revokes access at Google, deletes the token, and forgets the list of handled emails, so connecting again starts fresh. Job statuses and timelines stay.
@@ -195,3 +198,12 @@ Every 5 minutes for all users (`worker.py`), or **Check now** (`POST /api/gmail/
 | every 30 minutes (:20, :50) | `remove_closed_all`: removes jobs whose posting closed, a few per user (section 2) | 15 min |
 
 See what they did: `docker compose logs worker --since 1h`.
+
+## 8. Push notifications
+
+Web Push to the browsers and installed apps (Android, desktop Chrome/Edge, iPhone once added to the Home Screen) where you turned them on. Needs `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` in `.env` (see docs/operations.md).
+
+1. **Turn on** (Settings → Notifications → *Turn on for this device*): the browser asks for permission, subscribes with the server's public key, and the app saves the subscription (`POST /api/notifications/devices`, table `push_subscriptions`, one row per browser, scoped to you). *Turn off here* removes it (`POST /api/notifications/devices/remove`); *Send a test* sends one now (`POST /api/notifications/test`). Opening Settings re-sends this browser's subscription, so the server never forgets a device that is still on.
+2. **What notifies:** every change a job email makes (section 6): a status change, the email moved to a Gmail label, a job added from an email, and an email that needs you to pick its job. Changes you make yourself in the app don't notify.
+3. **How it's sent** (`services/push.py`): code queues a notification on the database session (`push.queue`) and sends the queue after the commit (`push.send_queued`), so nothing is announced that wasn't saved. A failing push service is logged and skipped; a device the browser dropped (404/410) is deleted.
+4. **On the device** (`frontend/public/push-sw.js`, loaded into the service worker): shows the title and text; tapping it focuses the open app (or opens it) on the job.
