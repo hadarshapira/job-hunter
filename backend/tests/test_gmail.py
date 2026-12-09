@@ -137,6 +137,32 @@ def gmail_secret(monkeypatch):
         ),
         ("תזכורת לראיון", "שלום, הראיון שלך לתפקיד Data Engineer נקבע ליום שלישי בשעה 10:00.", INTERVIEW),
         (
+            "Your phone interview at Contoso is tomorrow!",
+            "Dec\n09\nWed\n\nYour phone interview at Contoso is tomorrow!\nHello Alex! I just wanted to remind you that your "
+            "30 minute phone interview at Contoso is tomorrow Wednesday, December 9 at 04:00 PM IST.\n"
+            "If you need to reschedule or cancel your interview, please let us know.",
+            INTERVIEW,
+        ),
+        (
+            "Your phone interview at Contoso is in one hour!",
+            "Hello Alex! Your 30 minute phone interview at Contoso is in one hour. We are excited to meet with you!",
+            INTERVIEW,
+        ),
+        ("שיחה עם Contoso", "היי, רק מזכירים שהשיחה שלך מחר בשעה 10:00 לתפקיד Data Engineer.", INTERVIEW),
+        (
+            "Thank you for your interest in Globex",
+            "Dear Alex,\nI want to express our sincere gratitude for your application for the Senior Data Engineer position "
+            "at Globex.\nWhile this opportunity may not be the perfect match at this time, we encourage you to explore "
+            "other exciting possibilities available on our Careers site.",
+            REJECTION,
+        ),
+        (
+            "Application received",
+            "Thanks for applying to the Data Engineer role. If you're not the right fit for this role, we'll keep your CV "
+            "for future openings.",
+            CONFIRMATION,
+        ),
+        (
             "Thank you for interviewing",
             "Thanks for your interview on Monday. Unfortunately we decided to move forward with other candidates.",
             REJECTION,

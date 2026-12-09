@@ -82,7 +82,8 @@ _REJECTION = _rx(
     r"(position|role|job) (has|have) (been|now been) filled",
     r"no longer (considering|being considered|available)",
     r"pursue other candidates",
-    r"(isn't|is not|wasn't|was not) the right (fit|match)",
+    # "the right fit", and the softer "this opportunity may not be the perfect match at this time"
+    r"(isn't|is not|wasn't|was not|may not be|might not be|not) (the|a) (right|perfect|good|best|strong) (fit|match)",
     r"decided to pursue",
     r"we (will|won't|will not) (not )?be (taking|progressing) your application",
     r"לצערנו",
@@ -123,8 +124,12 @@ _INVITE = _rx(
     r"\bupcoming\b.{0,40}\binterview",
     r"\binterview (on|at) (mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d)",
     r"\binterview (confirmation|reminder)\b",
+    # Reminders: "Your phone interview at Contoso is tomorrow!", "...is in one hour", "remind you that your interview..."
+    r"\binterview\b.{0,40}\bis (tomorrow|today|tonight|in (one|an|a|two|\d+) (hours?|minutes?|days?)|coming up|starting soon)",
+    r"remind(ing)? you (that|of|about) your .{0,40}\binterview",
     r"(הראיון|השיחה) (שלך |שלנו )?(נקבע|נקבעה|אושר|אושרה)",
     r"תזכורת (ל|על )?(ה)?ראיון",
+    r"(הראיון|השיחה) (שלך |שלנו )?(מחר|היום|בעוד)",
 )
 # "If your experience fits, we'll contact you to schedule an interview" is not an invitation
 _CONDITIONAL = _rx(
