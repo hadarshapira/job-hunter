@@ -69,9 +69,16 @@ def parse_cards(html: str) -> list[dict]:
                 if card := _card(seg, pid):
                     cards.append(card)
                 seg = []
-        elif node.tag in ("h3", "p"):
-            seg.append((node.tag, " ".join(node.text(separator=" ").split())))
+        elif node.tag == "h3" or (node.tag in ("p", "div") and _leaf(node)):
+            text = " ".join(node.text(separator=" ").split())
+            if text:
+                seg.append(("h3" if node.tag == "h3" else "p", text))
     return list({c["id"]: c for c in cards}.values())
+
+
+def _leaf(node) -> bool:
+    """A block with text only (the teaser is a <p>, or a <div> inside one), not a layout block around others."""
+    return all(n.mem_id == node.mem_id for n in node.css("h3, p, div, table, a"))  # css() includes the node itself
 
 
 def _card(seg: list[tuple[str, str]], pid: str) -> dict | None:
@@ -170,7 +177,9 @@ class JobNet:
             # A job the filters will drop anyway (title, hidden employer) costs no page request
             wanted = title_matches(
                 card.get("title", ""), s.title_keywords or [], s.exclude_keywords or [], s.senior_only
-            ) and not (s.skip_agencies and is_agency(card.get("company", ""), card.get("teaser", "")))
+            ) and not (
+                s.skip_agencies and is_agency(card.get("company", ""), card.get("teaser", ""), card.get("title", ""))
+            )
             page, refused = await _page(session, client, card["id"]) if wanted else (None, False)
             out.blocked = out.blocked or refused
             if page is not None:

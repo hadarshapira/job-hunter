@@ -131,11 +131,21 @@ def test_parts_without_data_are_skipped():
     p = UserProfile(user_id=1, skills=["Python"], years_experience=None)
     r = matching.score_job(make_job(description="Short text", title="Data Engineer"), p, None)
     assert r["parts"] == [] and r["score"] is None and r["notes"]
-    r2 = matching.score_job(
-        make_job(description="Requirements\nPython and Spark", title="Data Engineer"), p, settings()
-    )
+    text = "Requirements\nPython and Spark\n" + "You will build and run our data pipelines. " * 6
+    r2 = matching.score_job(make_job(description=text, title="Data Engineer"), p, settings())
     assert {x["key"] for x in r2["parts"]} == {"skills", "role", "location"}
     assert r2["score"] is not None
+
+
+def test_no_grade_without_a_description():
+    """A job with only an email's summary matched on title, seniority and distance alone came out 99."""
+    p = UserProfile(user_id=1, skills=sk.find_skills(CV), years_experience=6)
+    r = matching.score_job(
+        make_job(description="Senior Data Engineer, Tel Aviv", title="Senior Data Engineer"), p, settings()
+    )
+    assert r["score"] is None
+    assert any("No grade yet" in n for n in r["notes"])
+    assert {x["key"] for x in r["parts"]} >= {"role", "location"}  # the details are still shown
 
 
 # ---------- API ----------
@@ -162,7 +172,8 @@ async def test_cv_upload_grades_jobs(authed):
     assert lower < job["match_score"]
 
     # New jobs are graded on creation, and the list can sort by grade
-    await authed.post("/api/jobs", json={"title": "Frontend Developer", "company": "Y", "description": "React and CSS"})
+    front = "Requirements\nReact and CSS\n" + "You will build the screens our customers use every day. " * 5
+    await authed.post("/api/jobs", json={"title": "Frontend Developer", "company": "Y", "description": front})
     listed = (await authed.get("/api/jobs?sort=match")).json()
     scores = [j["match_score"] for j in listed]
     assert None not in scores and scores == sorted(scores, reverse=True)

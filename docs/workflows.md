@@ -105,7 +105,9 @@ The grade is a weighted average of five parts. A part with nothing to judge is l
 | **Role** | 10 | Title matches one of your title phrases = 100, shares a word = 60, otherwise 25 |
 | **Location** | 10 | Remote = 100. Distance unknown = 70. Within half your limit = 100, falling to 70 at the limit. Outside what you accept = 20. |
 
-The job page shows each part, the skills table (have / similar / missing, required first) and notes, e.g. when the description is too short to judge.
+A job whose description is under 200 characters gets **no grade** ("No grade yet"): title, seniority and distance alone score high and say little (a JobNet job with only the email's summary came out 99). It's graded once the description arrives (the JobNet page is read, or Retry import, or you paste it in).
+
+The job page shows each part, the skills table (have / similar / missing, required first) and notes.
 
 ### When grades are recalculated
 - a job is added, imported, re-imported, or its title / description / work mode is edited
@@ -199,7 +201,7 @@ Your own rules for mail from a sender (`mail_rules`, `services/gmail/rules.py`),
 1. **Read the cards** in the email:
    - **JobNet** (HTML): title, a ~150-character teaser, company, date and broad region, and the position id from the link. The email's link ends in `AutoSendCV=true` (the button opens JobNet's *send your CV* form), so the app **never opens it**: it always rebuilds `https://www.jobnet.co.il/jobs?positionid=<id>`.
    - **LinkedIn job alert** (plain text): title, company, place and the job id from "View job: …/jobs/view/<id>".
-2. **Skip early** what the filters will drop anyway: a title that doesn't fit your search, and (JobNet, with *skip agencies* on) a hidden employer ("חברה דיסקרטית", "לחברת טכנולוגיה גלובלית…"). No page is read for them.
+2. **Skip early** what the filters will drop anyway: a title that doesn't fit your search, and (JobNet, with *skip agencies* on) an agency or hidden employer ("חברה דיסקרטית", "פלסמנט אגנסי", "לחברת טכנולוגיה גלובלית…", or a title like "Data Engineer עבור חברה ביטחונית מובילה"). No page is read for them.
 3. **Read the full job page**, once per job for everyone (`posting_cache`):
    - JobNet: `sites/jobnet.py` reads the page's schema.org microdata (role, requirements, employment type, the regions and cities). One page at a time, 2–4 s apart, at most 30 per check; the rest wait for the next check.
    - LinkedIn: the same public job page and cache as the job search (`collectors/linkedin.read_cards`), at most 15 per email.

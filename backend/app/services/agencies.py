@@ -46,7 +46,7 @@ KNOWN = [
 ]
 
 _NAME = re.compile(
-    r"השמה|גיוס|כו?ח[ -]אדם|\brecruit|\bstaffing\b|\bplacements?\b|head ?hunt|\bhuman capital\b|\bpersonnel\b|"
+    r"השמה|גיוס|כו?ח[ -]אדם|פלי?סמנט|אגנסי|\brecruit|\bstaffing\b|\bplacements?\b|head ?hunt|\bhuman capital\b|\bpersonnel\b|"
     r"\btalent (acquisition|solutions|partners)\b|\bhr (solutions|services)\b|"
     # A hidden employer (JobNet: "חברה דיסקרטית", "שם חברה חסוי"): how agencies post
     r"דיסקרטי|חסוי|\bconfidential\b",
@@ -61,7 +61,7 @@ _OPENING = re.compile(
     r"successful|innovative|international|israeli|top|growing)\b[^.!\n]{0,80}\b(company|organi[sz]ation|startup|"
     r"leader|firm|enterprise)\b|"
     r"חברת השמה|משרד השמה|לקוח(ה)? שלנו|ללקוח(ה)? (שלנו|מוביל)|לחברת לקוח|עבור לקוח|"
-    r"(^|\s)ל(חברת|חברה|ארגון) (הייטק |היי-טק |תוכנה |טכנולוגיה |טכנולוגית |סטארט-?אפ |פינטק |ביטחוני(ת)? |ממשלתי |"
+    r"(^|\s)(ל|עבור )(חברת|חברה|ארגון) (הייטק |היי-טק |תוכנה |טכנולוגיה |טכנולוגית |סטארט-?אפ |פינטק |ביטחוני(ת)? |ממשלתי |"
     r"פיננסי |בינלאומי(ת)? )?"
     r"(גדול(ה)?|מוביל(ה)?|ותיק(ה)?|בינלאומי(ת)?|ממשלתי|ביטחוני(ת)?|פיננסי|גלובלי(ת)?)",
     re.I,
@@ -75,18 +75,19 @@ def _key(name: str) -> str:
 _KNOWN_KEYS = [_key(k) for k in KNOWN]
 
 
-def agency_reason(company: str, description: str = "") -> str:
-    """Why this looks like a recruitment agency's posting, or "" when it doesn't."""
+def agency_reason(company: str, description: str = "", title: str = "") -> str:
+    """Why this looks like a recruitment agency's posting, or "" when it doesn't. The title counts too:
+    "Data Engineer עבור חברה ביטחונית מובילה" hides the employer just like the description's opening."""
     key = _key(company)
     if key and any(k and (key == k or key.startswith(k)) for k in _KNOWN_KEYS):
         return "known recruitment agency"
     if _NAME.search(company or ""):
         return "company name says it's an agency"
     opening = re.sub(r"\s+", " ", (description or "")[:300])
-    if _OPENING.search(opening):
+    if _OPENING.search(opening) or _OPENING.search(re.sub(r"\s+", " ", title or "")):
         return "ad hides the employer's name"
     return ""
 
 
-def is_agency(company: str, description: str = "") -> bool:
-    return bool(agency_reason(company, description))
+def is_agency(company: str, description: str = "", title: str = "") -> bool:
+    return bool(agency_reason(company, description, title))

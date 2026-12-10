@@ -189,6 +189,8 @@ def test_hidden_employers_count_as_agencies():
     assert is_agency("חברה דיסקרטית", "")
     assert is_agency("שם חברה חסוי", "")
     assert is_agency("X", "לחברת טכנולוגיה גלובלית ומובילה דרוש/ה Data Engineer")
+    assert is_agency('אר.ויי.בי. פלסמנט אגנסי בע"מ', "")
+    assert is_agency("ג'ון ברייס", "", "דרוש/ה Data Engineer עבור חברה ביטחונית מובילה")
     assert not is_agency("נורת'ווינד דאטה", "דרוש/ה Data Engineer לצוות הדאטה")
 
 

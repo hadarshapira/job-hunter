@@ -202,7 +202,7 @@ async def _add_for_user(
             continue
         job, problems = assess(p.job)
         problems += job.extra.get("more_issues", [])  # e.g. JobNet: only the email's summary so far
-        if s.skip_agencies and agencies.is_agency(job.company, job.description):
+        if s.skip_agencies and agencies.is_agency(job.company, job.description, job.title):
             note(p.source, "agency")
             continue
         if is_duplicate(job, p.lat, p.lon):
@@ -254,10 +254,12 @@ async def remove_agency_jobs(session: AsyncSession, user_id: int) -> int:
     or archived are theirs and stay. Returns how many were removed."""
     rows = (
         await session.execute(
-            select(Job.id, Job.company, Job.description).where(Job.user_id == user_id, Job.status == Status.new)
+            select(Job.id, Job.company, Job.description, Job.title).where(
+                Job.user_id == user_id, Job.status == Status.new
+            )
         )
     ).all()
-    ids = [r.id for r in rows if agencies.is_agency(r.company, r.description or "")]
+    ids = [r.id for r in rows if agencies.is_agency(r.company, r.description or "", r.title)]
     if ids:
         await session.execute(delete(Event).where(Event.job_id.in_(ids)))
         await session.execute(delete(Job).where(Job.user_id == user_id, Job.id.in_(ids)))

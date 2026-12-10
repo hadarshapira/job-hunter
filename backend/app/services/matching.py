@@ -17,6 +17,7 @@ from app.services import skills as sk
 from app.services.filters import location_decision, title_matches
 
 VERSION = 1
+MIN_DESCRIPTION = 200  # characters of description needed for a grade
 WEIGHTS = {"skills": 50, "experience": 15, "seniority": 15, "role": 10, "location": 10}
 NICE_WEIGHT = 0.35  # a nice-to-have skill counts this much compared with a required one
 SIMILAR_CREDIT = 0.5
@@ -161,8 +162,11 @@ def score_job(job: Job, profile: UserProfile | None, s: UserSettings | None) -> 
         notes.append(
             "The job description names no skills we recognise, so the grade leans on title, experience and location."
         )
-    if len((job.description or "").strip()) < 200:
-        notes.append("The job description is short or missing; the grade is a rough guess.")
+    if len((job.description or "").strip()) < MIN_DESCRIPTION:
+        # Title, seniority and distance alone say little and tend to score high (a job with only an email's
+        # summary came out 99): no grade until the description arrives
+        score = None
+        notes.append("No grade yet: the job has no real description to compare with your CV.")
     return {
         "version": VERSION,
         "score": score,
