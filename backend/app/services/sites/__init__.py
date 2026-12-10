@@ -16,6 +16,7 @@ Extractor = Callable[[str, httpx.AsyncClient], Awaitable[ParsedJob | None]]
 def extractors() -> list[tuple[str, Extractor]]:
     # Imported lazily to avoid import cycles (extractors use importer helpers)
     from app.services.ats import resolve_ats
+    from app.services.sites.jobnet import extract_jobnet
     from app.services.sites.linkedin import extract_linkedin
 
-    return [("ats", resolve_ats), ("linkedin", extract_linkedin)]
+    return [("ats", resolve_ats), ("linkedin", extract_linkedin), ("jobnet", extract_jobnet)]

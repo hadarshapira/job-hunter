@@ -47,7 +47,9 @@ KNOWN = [
 
 _NAME = re.compile(
     r"השמה|גיוס|כו?ח[ -]אדם|\brecruit|\bstaffing\b|\bplacements?\b|head ?hunt|\bhuman capital\b|\bpersonnel\b|"
-    r"\btalent (acquisition|solutions|partners)\b|\bhr (solutions|services)\b",
+    r"\btalent (acquisition|solutions|partners)\b|\bhr (solutions|services)\b|"
+    # A hidden employer (JobNet: "חברה דיסקרטית", "שם חברה חסוי"): how agencies post
+    r"דיסקרטי|חסוי|\bconfidential\b",
     re.I,
 )
 
@@ -59,7 +61,8 @@ _OPENING = re.compile(
     r"successful|innovative|international|israeli|top|growing)\b[^.!\n]{0,80}\b(company|organi[sz]ation|startup|"
     r"leader|firm|enterprise)\b|"
     r"חברת השמה|משרד השמה|לקוח(ה)? שלנו|ללקוח(ה)? (שלנו|מוביל)|לחברת לקוח|עבור לקוח|"
-    r"(^|\s)ל(חברת|חברה|ארגון) (הייטק |היי-טק |תוכנה |סטארט-?אפ |פינטק |ביטחוני(ת)? |ממשלתי |פיננסי |בינלאומי(ת)? )?"
+    r"(^|\s)ל(חברת|חברה|ארגון) (הייטק |היי-טק |תוכנה |טכנולוגיה |טכנולוגית |סטארט-?אפ |פינטק |ביטחוני(ת)? |ממשלתי |"
+    r"פיננסי |בינלאומי(ת)? )?"
     r"(גדול(ה)?|מוביל(ה)?|ותיק(ה)?|בינלאומי(ת)?|ממשלתי|ביטחוני(ת)?|פיננסי|גלובלי(ת)?)",
     re.I,
 )

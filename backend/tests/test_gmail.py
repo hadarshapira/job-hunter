@@ -408,7 +408,7 @@ async def test_confirmation_rejection_interview(authed, google):
     google.add("4", "Lunch on Friday?", "Want to grab lunch?", sender="friend@gmail.com")
 
     r = (await authed.post("/api/gmail/sync")).json()
-    assert r == {"checked": 4, "job_emails": 3, "updated": 3, "unmatched": 0, "error": ""}
+    assert r == {"checked": 4, "job_emails": 3, "updated": 3, "unmatched": 0, "filed": 0, "jobs_added": 0, "error": ""}
 
     assert (await job(authed, wix))["status"] == "applied"
     assert (await job(authed, aidoc))["status"] == "rejected"

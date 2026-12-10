@@ -31,6 +31,7 @@ export const SOURCES: { value: string; label: string; searchable: boolean; hint:
   { value: 'link', label: 'Your links', searchable: false, hint: '' },
   { value: 'manual', label: 'Added by you', searchable: false, hint: '' },
   { value: 'email', label: 'From Gmail', searchable: false, hint: '' },
+  { value: 'jobnet', label: 'JobNet', searchable: false, hint: '' },
 ]
 export const sourceLabel = (s: string) => SOURCES.find((x) => x.value === s)?.label ?? s
 
@@ -176,8 +177,8 @@ export interface GmailMessage {
   sender: string
   subject: string
   received_at: string | null
-  kind: GmailKind
-  action: 'status_changed' | 'created_job' | 'no_change' | 'unmatched' | 'undone'
+  kind: GmailKind | 'job_alert'
+  action: 'status_changed' | 'created_job' | 'no_change' | 'unmatched' | 'undone' | 'jobs'
   job_id: number | null
   job_title: string
   job_company: string
@@ -185,6 +186,37 @@ export interface GmailMessage {
   title_guess: string
   moved: boolean
   link: string
+  jobs_found: number
+  jobs_added: number
+  details: { source?: string; skipped?: Record<string, number>; added?: string[] } | null
+}
+/** A mail rule: mail from this sender gets a label, is marked read and leaves the Inbox; job alerts' jobs are added. */
+export interface MailRuleIn {
+  name: string
+  from_match: string
+  from_name: string
+  label: string
+  mark_read: boolean
+  archive: boolean
+  collect_jobs: boolean
+  enabled: boolean
+}
+export interface MailRule extends MailRuleIn {
+  id: number
+  position: number
+  matched_count: number
+  jobs_added: number
+  last_matched_at: string | null
+}
+export interface SyncSummary {
+  checked: number
+  job_emails: number
+  updated: number
+  unmatched: number
+  filed: number
+  jobs_added: number
+  error?: string
+  jobnet_blocked?: boolean
 }
 
 export class AuthError extends Error {}
@@ -277,7 +309,14 @@ export const api = {
     return req<Profile>('/profile/cv', { method: 'POST', body: fd })
   },
   gmailStatus: () => req<GmailStatus>('/gmail/status'),
-  gmailSync: () => req<{ checked: number; job_emails: number; updated: number; unmatched: number; error: string }>('/gmail/sync', { method: 'POST' }),
+  gmailSync: () => req<SyncSummary>('/gmail/sync', { method: 'POST' }),
+  mailRules: () => req<MailRule[]>('/gmail/rules'),
+  mailRulePresets: () => req<MailRuleIn[]>('/gmail/rules/presets'),
+  addMailRule: (r: MailRuleIn) => req<MailRule>('/gmail/rules', { method: 'POST', body: json(r) }),
+  saveMailRule: (id: number, r: MailRuleIn) => req<MailRule>(`/gmail/rules/${id}`, { method: 'PUT', body: json(r) }),
+  deleteMailRule: (id: number) => req<void>(`/gmail/rules/${id}`, { method: 'DELETE' }),
+  orderMailRules: (ids: number[]) => req<MailRule[]>('/gmail/rules-order', { method: 'PUT', body: json({ ids }) }),
+  applyMailRule: (id: number, days = 30) => req<SyncSummary>(`/gmail/rules/${id}/apply?days=${days}`, { method: 'POST' }),
   gmailDisconnect: () => req<void>('/gmail/disconnect', { method: 'POST' }),
   gmailSaveLabels: (l: GmailLabels) => req<GmailLabels>('/gmail/labels', { method: 'PUT', body: json(l) }),
   pushStatus: () => req<PushStatus>('/notifications'),

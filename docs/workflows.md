@@ -147,7 +147,7 @@ Model and effort: `AI_MODEL` (default `claude-sonnet-5-5`) and `AI_EFFORT` (`med
 
 ## 6. Gmail: updating jobs from your email
 
-`api_gmail.py`, `services/gmail/` (`oauth.py`, `client.py`, `classify.py`, `match.py`, `sync.py`)
+`api_gmail.py`, `services/gmail/` (`oauth.py`, `client.py`, `classify.py`, `match.py`, `rules.py`, `sync.py`), `services/mail_sources/`
 
 ### Connecting
 1. *Settings → Gmail → **Connect Gmail*** → `GET /api/gmail/connect` sends you to Google, asking for **gmail.modify**. That permission lets the app read mail and change labels; it can't send or delete mail.
@@ -160,14 +160,15 @@ Every 5 minutes for all users (`worker.py`), or **Check now** (`POST /api/gmail/
 
 1. **Which mail:** all mail from the **last 24 hours** (`sync.RECHECK`), read or unread, in the Inbox or not: an email you archived or filed under a label yourself still counts (`sync.SEARCH`; sent mail, drafts, spam and trash are left out). It's not only mail that arrived since the last check, so an email the rules missed once is looked at again by the next check after the rules are fixed. If checks stopped or **failed** for longer (laptop off, no network), the next check that works goes back to the **last check that worked**: a failed check doesn't move the window on. If Gmail says there were too many requests in a minute (a long catch-up), the check waits and tries again. Mail that was already handled, mail you sent yourself, and mail older than the 14-day window are skipped.
    - **Text of an email:** the plain-text part, or the HTML part when the plain part is only a stub (LinkedIn's "Your application to … at …" rejections put the actual answer only in the HTML).
-2. **Is it a job email?** (`classify.py`, English and Hebrew rules). It must mention an application, position, role or candidacy. Job alerts and "jobs you may like" newsletters are ignored. Then it checks, in this order:
+2. **A job alert a mail rule collects from?** If the first of your mail rules (below) that matches the sender has *Add the jobs* on, and the email is a job alert the app can read (JobNet's smart agent, LinkedIn job alerts), its jobs are added (see *Jobs from job alerts*) and the email is filed as the rule says. Nothing else happens to it.
+3. **Is it a job email?** (`classify.py`, English and Hebrew rules). It must mention an application, position, role or candidacy. Job alerts and "jobs you may like" newsletters are ignored. Then it checks, in this order:
    - **Rejection:** "unfortunately", "not moving forward", "may not be the perfect match at this time", "לצערנו"… Sentences like "*if* you're not selected" or "we can't reply to *every* applicant" don't count.
    - **Interview invitation:** "we'd like to schedule a call", a Calendly link, "נשמח לזמן אותך"… "*If* your profile fits *we'll contact you*" doesn't count. An interview already booked counts too: a scheduling tool's "your phone interview is confirmed", "your upcoming interview", "Phone interview on Dec 9", "הראיון שלך נקבע", and reminders ("your interview is tomorrow / in one hour", "השיחה שלך מחר").
    - **A reply in an interview thread** that matches none of these ("great, talk to you then") is treated as interview mail when the thread already has an interview email linked to a job, so it's filed with the rest of the conversation.
    - **Application received:** "thank you for applying", "we received your application", "קיבלנו את קורות החיים"…
    - None of these → not stored at all.
-3. **Which job is it about?** (`match.py`). Each of your jobs gets points: same email thread as a job already linked +10, company in the sender's domain +3, in the sender's name +3, in the subject +3 (or body +2), job title in the text +3 (or most of its words +1). The job wins if it has 3+ points and is clearly ahead. If several jobs at one company are close, the one whose status fits the email wins; a rejection, for example, goes to a job you applied to. Still unclear → **unmatched**.
-4. **Act on it:**
+4. **Which job is it about?** (`match.py`). Each of your jobs gets points: same email thread as a job already linked +10, company in the sender's domain +3, in the sender's name +3, in the subject +3 (or body +2), job title in the text +3 (or most of its words +1). The job wins if it has 3+ points and is clearly ahead. If several jobs at one company are close, the one whose status fits the email wins; a rejection, for example, goes to a job you applied to. Still unclear → **unmatched**.
+5. **Act on it:**
 
    | Email | Status change (only forward, never back) | Gmail |
    |---|---|---|
@@ -175,13 +176,43 @@ Every 5 minutes for all users (`worker.py`), or **Check now** (`POST /api/gmail/
    | Interview invitation | new / saved / applied / screening → **interview** | moved to your *Interview* label |
    | Rejection | anything except offer / rejected → **rejected** | moved to your *Rejection* label |
 
-   The job's timeline gets "Rejection email from …" with a link to the email. A confirmation for a company that isn't in your jobs creates the job (source **email**) and marks it applied. Mail stays unread; the app never marks mail as read.
-5. Only job emails are stored (`gmail_messages`): sender, subject, date, kind and what was done. Never the body.
-6. **Push notification** (section 8) to each of your devices: "Claroty: Interview invitation · Status: applied → interview · Email moved to Job search/Interview", opening the job when tapped. An unmatched email notifies "which job?" and opens Settings → Gmail. Sent after the email's changes are saved.
+   The job's timeline gets "Rejection email from …" with a link to the email. A confirmation for a company that isn't in your jobs creates the job (source **email**) and marks it applied. Job emails stay unread.
+6. **Not a job email, but a mail rule covers the sender** → it gets the rule's label, and is marked read and taken out of the Inbox if the rule says so (kind **filed**). Mail already filed that way is left alone. Other mail isn't touched.
+7. Only mail the app acted on is stored (`gmail_messages`): sender, subject, date, kind and what was done. Never the body.
+8. **JobNet jobs still waiting for their page** (see below) are tried again.
+9. **Push notification** (section 8) to each of your devices: "Claroty: Interview invitation · Status: applied → interview · Email moved to Job search/Interview", opening the job when tapped. An unmatched email notifies "which job?" and opens Settings → Gmail. Sent after the email's changes are saved.
+
+### Mail rules
+Your own rules for mail from a sender (`mail_rules`, `services/gmail/rules.py`), managed in *Settings → Gmail → Mail rules*:
+
+- **From:** an address (`info@jobnet.co.il`) or a whole domain (`@linkedin.com`, which also covers `e.linkedin.com`). An optional **sender name** must match too; quotes don't matter (ג'ובנט = ג׳ובנט).
+- **Label** (created in Gmail when first needed, "/" nests), **Mark read**, **Take out of the Inbox**, **Add the jobs**.
+- Tried top to bottom (↑ ↓ to reorder); the first enabled rule that matches wins. A new rule for one address goes above the domain rules, so "LinkedIn job alerts" beats "everything from LinkedIn".
+- Job emails go first: a LinkedIn rejection still goes to your rejection label and updates the job, even with a rule that files all LinkedIn mail.
+- Ready-made rules (one click): *LinkedIn job alerts* (→ עבודה/שונות, add the jobs), *LinkedIn* (everything else from @linkedin.com → LinkedIn), *JobNet smart agent* (→ עבודה/שונות, add the jobs).
+- **Apply to the last 30 days** (`POST /api/gmail/rules/{id}/apply`): runs the rule over its sender's mail from the last 30 days (search `from:…`), through the same steps as a check, without push notifications. Emails already handled are skipped.
+- Each rule counts the emails it matched and the jobs it added.
+
+### Jobs from job alerts
+`services/mail_sources/` (one module per sender: `jobnet.py`, `linkedin_alert.py`):
+
+1. **Read the cards** in the email:
+   - **JobNet** (HTML): title, a ~150-character teaser, company, date and broad region, and the position id from the link. The email's link ends in `AutoSendCV=true` (the button opens JobNet's *send your CV* form), so the app **never opens it**: it always rebuilds `https://www.jobnet.co.il/jobs?positionid=<id>`.
+   - **LinkedIn job alert** (plain text): title, company, place and the job id from "View job: …/jobs/view/<id>".
+2. **Skip early** what the filters will drop anyway: a title that doesn't fit your search, and (JobNet, with *skip agencies* on) a hidden employer ("חברה דיסקרטית", "לחברת טכנולוגיה גלובלית…"). No page is read for them.
+3. **Read the full job page**, once per job for everyone (`posting_cache`):
+   - JobNet: `sites/jobnet.py` reads the page's schema.org microdata (role, requirements, employment type, the regions and cities). One page at a time, 2–4 s apart, at most 30 per check; the rest wait for the next check.
+   - LinkedIn: the same public job page and cache as the job search (`collectors/linkedin.read_cards`), at most 15 per email.
+4. **Where:** a JobNet job lists several cities; the job's place is the one **nearest your home** (a "מיקום - …" in the teaser is tried first). Distance and the on-site/hybrid limits then apply as usual.
+5. **Filters** as for found jobs (`ingest._add_for_user`): title, location, agency, duplicates (a job already found on LinkedIn isn't added again). Your *Sources* list doesn't apply: the rule switched them on.
+6. Added jobs get source **jobnet** or **linkedin**, the timeline line "Found in a JobNet email" with a link to the email, the rule-based grade, and the AI grade on the next round.
+7. **JobNet outside Israel:** jobnet.co.il answers addresses outside Israel with 403, so the server must go out through an Israeli address (a VPN on the machine that runs Docker). When a page is refused, the job is still added with the email's teaser and flagged *Only the email's summary*; it gets no AI grade yet, and every check tries its page again for 3 days (`refresh_partial`), then re-grades it. Settings → Gmail shows "JobNet job pages couldn't be read … (turn on the VPN)" until a check reads them.
+8. The email shows in *Recent job emails and job alerts*: "Added 2 of 9 jobs (5 title doesn't fit, 2 agency or hidden employer)". A push notification says "JobNet: 2 new jobs" when any were added.
 
 ### In Settings → Gmail
 - **Gmail label names:** where confirmations, rejections and interview emails are moved. Defaults are *Job search/Applied*, *Job search/Rejected* and *Job search/Interview*; each user can rename them (`PUT /api/gmail/labels`, stored in `user_settings`). "/" nests a label under another; labels are created in Gmail when first needed. Renaming affects only emails moved afterwards.
-- **Recent job emails:** what each email did, with **Undo**. Undo puts the status back, moves the email back to the Inbox, and removes a job the email created.
+- **Mail rules:** see above.
+- **Recent job emails and job alerts:** what each email did, with **Undo** (job emails only; mail a rule only filed isn't listed). Undo puts the status back, moves the email back to the Inbox, and removes a job the email created.
 - **Unmatched** emails get a *Which job is this about?* list and **Link to job** (`POST /api/gmail/messages/{id}/assign`).
 - **Disconnect:** revokes access at Google, deletes the token, and forgets the list of handled emails, so connecting again starts fresh. Job statuses and timelines stay.
 - If Google refuses the stored access (you removed it in your Google account, for example), checks stop and Settings asks you to connect again.
@@ -193,7 +224,7 @@ Every 5 minutes for all users (`worker.py`), or **Check now** (`POST /api/gmail/
 | When | Task | Time limit |
 |---|---|---|
 | 07:00 and 15:00 | `collect_all`: job search for all users (section 2) | 30 min |
-| every 5 minutes | `gmail_sync_all`: Gmail check for every connected user (section 6) | 4 min |
+| every 5 minutes | `gmail_sync_all`: Gmail check for every connected user, with mail rules and job alerts (section 6) | 4 min |
 | every 5 minutes (:02, :07, …) | `ai_grade_pending`: AI grades for new or changed jobs (section 4); nothing without an API key | 10 min |
 | every 30 minutes (:20, :50) | `remove_closed_all`: removes jobs whose posting closed, a few per user (section 2) | 15 min |
 
@@ -204,6 +235,6 @@ See what they did: `docker compose logs worker --since 1h`.
 Web Push to the browsers and installed apps (Android, desktop Chrome/Edge, iPhone once added to the Home Screen) where you turned them on. Needs `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` in `.env` (see docs/operations.md).
 
 1. **Turn on** (Settings → Notifications → *Turn on for this device*): the browser asks for permission, subscribes with the server's public key, and the app saves the subscription (`POST /api/notifications/devices`, table `push_subscriptions`, one row per browser, scoped to you). *Turn off here* removes it (`POST /api/notifications/devices/remove`); *Send a test* sends one now (`POST /api/notifications/test`). Opening Settings re-sends this browser's subscription, so the server never forgets a device that is still on.
-2. **What notifies:** every change a job email makes (section 6): a status change, the email moved to a Gmail label, a job added from an email, and an email that needs you to pick its job. Changes you make yourself in the app don't notify.
+2. **What notifies:** every change a job email makes (section 6): a status change, the email moved to a Gmail label, a job added from an email, and an email that needs you to pick its job. Also jobs added from a job alert ("JobNet: 2 new jobs"). Mail a rule only filed doesn't notify. Changes you make yourself in the app don't notify.
 3. **How it's sent** (`services/push.py`): code queues a notification on the database session (`push.queue`) and sends the queue after the commit (`push.send_queued`), so nothing is announced that wasn't saved. A failing push service is logged and skipped; a device the browser dropped (404/410) is deleted.
 4. **On the device** (`frontend/public/push-sw.js`, loaded into the service worker): shows the title and text; tapping it focuses the open app (or opens it) on the job.

@@ -17,7 +17,7 @@ app/
 ├── api.py               /api/jobs*, /api/stats, /api/company-filter: list, add, import, edit, notes, delete, company filter
 ├── api_discovery.py     /api/settings, /api/companies, /api/find-jobs: search settings and "Find jobs now"
 ├── api_profile.py       /api/profile*: CV upload, skills, years; /api/jobs/{id}/match
-├── api_gmail.py         /api/gmail/*: connect, check now, label names, recent emails, assign, undo, disconnect
+├── api_gmail.py         /api/gmail/*: connect, check now, label names, recent emails, assign, undo, disconnect, mail rules
 ├── api_push.py          /api/notifications/*: push status, add/remove this device, send a test
 │
 ├── collectors/          Where jobs are found (each returns Posting objects)
@@ -33,7 +33,8 @@ app/
 │   ├── geo.py             Nominatim geocoding (cached), "is it in Israel?", distance
 │   ├── importer.py        ParsedJob, HTML → text, JSON-LD parsing, fetch_and_parse() for links
 │   ├── ats.py             Greenhouse / Lever / Ashby: job links and JSON → ParsedJob
-│   ├── sites/             One module per site without structured data (now: linkedin.py)
+│   ├── sites/             One module per site without JSON-LD (linkedin.py, jobnet.py)
+│   ├── mail_sources/      Jobs from job-alert emails: jobnet.py (JobNet smart agent), linkedin_alert.py
 │   ├── quality.py         Clean-up + issue list run on every imported/collected job
 │   ├── skills.py          Skills taxonomy and text matching, years of experience
 │   ├── matching.py        The 0-100 match grade (rule-based)
@@ -44,13 +45,14 @@ app/
 │       ├── client.py        Minimal Gmail API client and message parsing
 │       ├── classify.py      Is it a confirmation / rejection / interview email? (EN + HE rules)
 │       ├── match.py         Which job an email is about; company/title guess
-│       └── sync.py          The Gmail check: read new mail, act on jobs, label, notify, undo
+│       ├── rules.py         The user's mail rules: match a sender, presets, label / read / archive
+│       └── sync.py          The Gmail check: job alerts, job emails, rules; label, notify, undo
 │   └── push.py            Web Push: queue notifications on the session, send after commit
 │
 ├── tools/diagnose.py    CLI: how a job link imports (see docs/parsers.md)
 └── tools/vapid.py       CLI: make the Web Push key pair for .env
 
-migrations/versions/     0001…0009, one file per database change
+migrations/versions/     0001…0016, one file per database change
 tests/                   pytest; conftest.py gives an in-memory DB and a signed-in client
 ```
 
@@ -98,6 +100,9 @@ Add a `_s("Name", "group", r"alias", …)` line to `SKILLS` in `services/skills.
 
 ### Change how emails are recognised
 `services/gmail/classify.py`: add English and Hebrew patterns to `_REJECTION`, `_INVITE` or `_CONFIRMATION`. Add the real-life sentence (with made-up names) to the `test_classify` table in `tests/test_gmail.py`, plus a "must not match" case, since false positives change job statuses.
+
+### Read jobs from another job-alert email
+Add a module to `services/mail_sources/` with `matches(mail)` and `read(...)` returning Postings (see `jobnet.py`), list it in `mail_sources.sources()`, and add a synthetic email fixture and tests (`tests/test_mail_sources.py`). If the full job lives on a page without JSON-LD, add a site extractor too (`services/sites/`, see docs/parsers.md). A preset in `gmail/rules.PRESETS` makes it one click in Settings.
 
 ### Add a database column
 1. Add it to the model in `models.py`.

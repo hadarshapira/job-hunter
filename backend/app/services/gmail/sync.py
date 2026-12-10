@@ -25,17 +25,25 @@ from app.models import (
     GmailAccount,
     GmailMessage,
     Job,
+    MailRule,
     Status,
     UserSettings,
 )
-from app.services import matching, push
+from app.services import ingest, mail_sources, matching, push
 from app.services.dedup import dedup_key
 from app.services.gmail import oauth
+from app.services.gmail import rules as mail_rules
 from app.services.gmail.classify import CONFIRMATION, INTERVIEW, LABELS, REJECTION, classify
 from app.services.gmail.client import Gmail, Mail
 from app.services.gmail.match import best_job, guess, score
+from app.services.mail_sources import jobnet as jobnet_mail
 
 log = logging.getLogger("jobhunter.gmail")
+JOB_ALERT, FILED = "job_alert", "filed"  # kinds of mail a user's mail rule handled
+JOBNET_BLOCKED = (
+    "JobNet job pages couldn't be read: jobnet.co.il only answers Israeli addresses (turn on the VPN). "
+    "The jobs were added with the email's summary and are completed on a later check."
+)
 MOVE_KINDS = {CONFIRMATION, REJECTION, INTERVIEW}  # each kind is moved out of the Inbox to its own label
 LOOKBACK = timedelta(days=14)  # how far back the first check after connecting reads
 RECHECK = timedelta(hours=24)  # every check reads all mail this far back (always covers all of today)
@@ -133,7 +141,28 @@ async def _jobs(session: AsyncSession, user_id: int) -> list[Job]:
     )
 
 
-async def handle(session: AsyncSession, gmail: Gmail, account: GmailAccount, mail: Mail) -> GmailMessage | None:
+async def handle(
+    session: AsyncSession,
+    gmail: Gmail,
+    account: GmailAccount,
+    mail: Mail,
+    rules: list[MailRule] | None = None,
+    client: httpx.AsyncClient | None = None,
+    summary: dict | None = None,
+) -> GmailMessage | None:
+    """One email: a job alert a rule collects jobs from, a job status email, mail a rule files, or nothing."""
+    rule = mail_rules.first_match(rules or [], mail)
+    if rule is not None and rule.collect_jobs and client is not None and (src := mail_sources.source_for(mail)):
+        return await _job_alert(
+            session, gmail, account, mail, rule, src, client, summary if summary is not None else {}
+        )
+    msg = await _status_email(session, gmail, account, mail)
+    if msg is None and rule is not None:
+        msg = await _filed(session, gmail, account, mail, rule)
+    return msg
+
+
+async def _status_email(session: AsyncSession, gmail: Gmail, account: GmailAccount, mail: Mail) -> GmailMessage | None:
     kind = classify(mail.subject, mail.text, _sender(mail))
     if (
         kind is None
@@ -218,6 +247,98 @@ async def handle(session: AsyncSession, gmail: Gmail, account: GmailAccount, mai
     return msg
 
 
+def _stored(account: GmailAccount, mail: Mail, kind: str, action: str, rule: MailRule) -> GmailMessage:
+    return GmailMessage(
+        user_id=account.user_id,
+        gmail_id=mail.id,
+        thread_id=mail.thread_id,
+        sender=_sender(mail)[:320],
+        subject=mail.subject[:500],
+        received_at=mail.received_at,
+        kind=kind,
+        action=action,
+        rule_id=rule.id,
+    )
+
+
+async def _apply_rule(gmail: Gmail, mail: Mail, rule: MailRule, msg: GmailMessage) -> None:
+    try:
+        msg.moved = await mail_rules.file(gmail, mail, rule)
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code != 400:
+            raise
+        gmail.forget_labels()  # label was deleted in Gmail meanwhile: make it again
+        msg.moved = await mail_rules.file(gmail, mail, rule)
+    rule.matched_count += 1
+    rule.last_matched_at = datetime.now(UTC)
+
+
+async def _filed(
+    session: AsyncSession, gmail: Gmail, account: GmailAccount, mail: Mail, rule: MailRule
+) -> GmailMessage:
+    """Mail a rule covers that isn't a job email: label / read / archive it as the rule says."""
+    msg = _stored(account, mail, FILED, "filed", rule)
+    session.add(msg)
+    await _apply_rule(gmail, mail, rule, msg)
+    return msg
+
+
+async def _job_alert(
+    session: AsyncSession,
+    gmail: Gmail,
+    account: GmailAccount,
+    mail: Mail,
+    rule: MailRule,
+    src,
+    client: httpx.AsyncClient,
+    summary: dict,
+) -> GmailMessage:
+    """A job alert: read its jobs, add the ones that pass the user's filters, then file the email."""
+    s = await ingest.settings_for(session, account.user_id)
+    read = await src.read(session, client, mail, s)
+    funnel: dict = {}
+    added: list[Job] = []
+    n = await ingest._add_for_user(
+        session,
+        account.user_id,
+        s,
+        read.postings,
+        funnel,
+        check_source=False,
+        origin=f"Found in a {src.label} email",
+        origin_url=gmail_link(account, mail.id),
+        added_jobs=added,
+    )
+    skipped: dict[str, int] = {}
+    for counts in funnel.values():
+        for reason, k in counts.items():
+            if reason not in ("found", "added"):
+                skipped[reason] = skipped.get(reason, 0) + k
+    msg = _stored(account, mail, JOB_ALERT, "jobs", rule)
+    msg.jobs_found, msg.jobs_added = len(read.postings), n
+    msg.details = {"source": src.name, "skipped": skipped, "added": [f"{j.title} · {j.company}" for j in added][:20]}
+    session.add(msg)
+    await session.flush()
+    await _apply_rule(gmail, mail, rule, msg)
+    rule.jobs_added += n
+    summary["jobs_added"] = summary.get("jobs_added", 0) + n
+    if read.blocked:
+        summary["jobnet_blocked"] = True
+    if added:
+        names = ", ".join(j.title for j in added[:3]) + ("…" if len(added) > 3 else "")
+        push.queue(
+            session,
+            push.Note(
+                account.user_id,
+                f"{src.label}: {n} new job{'s' if n > 1 else ''}",
+                names,
+                f"/jobs/{added[0].id}" if n == 1 else "/jobs",
+                tag=f"mail-{mail.id}",
+            ),
+        )
+    return msg
+
+
 def _who(msg: GmailMessage) -> str:
     return msg.sender.split("<")[0].strip() or msg.sender
 
@@ -251,9 +372,11 @@ async def sync_account(
     session: AsyncSession, client: httpx.AsyncClient, settings: Settings, account: GmailAccount
 ) -> dict:
     """Check one user's new mail. Returns counts for the screen."""
-    summary = {"checked": 0, "job_emails": 0, "updated": 0, "unmatched": 0}
+    summary = {"checked": 0, "job_emails": 0, "updated": 0, "unmatched": 0, "filed": 0, "jobs_added": 0}
     try:
         gmail = await open_gmail(client, settings, account)
+        rules = await mail_rules.for_user(session, account.user_id)
+        jobnet_mail.start_check()
         # Which messages to look at: all mail from the last RECHECK hours (emails already handled are
         # skipped below). The first check after connecting goes back LOOKBACK days, and if checks stopped
         # or failed for a while (laptop off, no network) it goes back to the last check that worked.
@@ -289,13 +412,17 @@ async def sync_account(
             summary["checked"] += 1
             if mail.received_at < oldest or mail.sender_email == account.email.lower():
                 continue
-            msg = await handle(session, gmail, account, mail)
-            if msg:
+            msg = await handle(session, gmail, account, mail, rules, client, summary)
+            if msg and msg.kind in (JOB_ALERT, FILED):
+                summary["filed"] += 1
+            elif msg:
                 summary["job_emails"] += 1
                 summary["unmatched" if msg.action == "unmatched" else "updated"] += 1
             await session.commit()
             await push.send_queued(session)
-        account.last_error = ""
+        if any(r.enabled and r.collect_jobs for r in rules):
+            await jobnet_mail.refresh_partial(session, client, account.user_id)
+        account.last_error = JOBNET_BLOCKED if summary.pop("jobnet_blocked", False) else ""
         account.last_sync_at = datetime.now(UTC)  # only a check that worked moves the window on
     except oauth.GmailAuthError as e:
         account.last_error = str(e)
@@ -303,6 +430,59 @@ async def sync_account(
         account.last_error = f"Gmail check failed ({e.__class__.__name__}); it will try again"
         log.warning("gmail sync user=%s failed: %r", account.user_id, e)
     await session.commit()
+    return summary
+
+
+async def apply_rule(
+    session: AsyncSession,
+    client: httpx.AsyncClient,
+    settings: Settings,
+    account: GmailAccount,
+    rule: MailRule,
+    days: int = 30,
+    limit: int = 300,
+) -> dict:
+    """Run a rule on past mail from its sender ("Apply to the last 30 days" in Settings). Each email goes
+    through the same steps as in a check, so job emails among it are still handled as job emails."""
+    summary = {"checked": 0, "job_emails": 0, "updated": 0, "unmatched": 0, "filed": 0, "jobs_added": 0}
+    gmail = await open_gmail(client, settings, account)
+    rules = await mail_rules.for_user(session, account.user_id)
+    jobnet_mail.start_check()
+    since = datetime.now(UTC) - timedelta(days=days)
+    ids = await gmail.search_ids(f"{mail_rules.search_query(rule)} {SEARCH} after:{int(since.timestamp())}", limit)
+    done = (
+        set(
+            (
+                await session.scalars(
+                    select(GmailMessage.gmail_id).where(
+                        GmailMessage.user_id == account.user_id, GmailMessage.gmail_id.in_(ids)
+                    )
+                )
+            ).all()
+        )
+        if ids
+        else set()
+    )
+    for mid in ids:
+        if mid in done:
+            continue
+        try:
+            mail = await gmail.message(mid)
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 404:
+                continue
+            raise
+        summary["checked"] += 1
+        if not mail_rules.matches(rule, mail):
+            continue
+        msg = await handle(session, gmail, account, mail, rules, client, summary)
+        if msg and msg.kind in (JOB_ALERT, FILED):
+            summary["filed"] += 1
+        elif msg:
+            summary["job_emails"] += 1
+        await session.commit()
+        push.discard_queued(session)
+    summary["jobnet_blocked"] = bool(summary.get("jobnet_blocked"))
     return summary
 
 

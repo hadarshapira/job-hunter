@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { api, SOURCES, type GmailLabels, type GmailMessage, type GmailStatus, type JobSummary, type Profile, type SearchSettings } from '../api'
+import { api, SOURCES, type GmailLabels, type GmailMessage, type GmailStatus, type JobSummary, type MailRuleIn, type Profile, type SearchSettings, type SyncSummary } from '../api'
 import { Empty, PageTitle } from '../components'
 import { FindJobsButton } from './Jobs'
 
@@ -374,11 +374,39 @@ const KIND_LABEL: Record<GmailMessage['kind'], string> = {
   confirmation: '📨 Application received',
   rejection: '✕ Rejection',
   interview: '🎉 Interview',
+  job_alert: '📬 Job alert',
+}
+
+const SKIP_REASON: Record<string, string> = {
+  title: 'title doesn’t fit',
+  location: 'too far / work mode',
+  agency: 'agency or hidden employer',
+  duplicate: 'already in your jobs',
+  already_have: 'already in your jobs',
+}
+
+function alertText(m: GmailMessage) {
+  const skipped = Object.entries(m.details?.skipped ?? {})
+    .map(([why, n]) => `${n} ${SKIP_REASON[why] ?? why}`)
+    .join(', ')
+  const added = m.jobs_added ? `Added ${m.jobs_added} of ${m.jobs_found} jobs` : `${m.jobs_found} jobs, none added`
+  return `${added}${skipped ? ` (${skipped})` : ''}`
+}
+
+/** "3 job emails, 2 filed, 4 jobs added" after a check. */
+function syncText(r: SyncSummary) {
+  const parts = [
+    r.job_emails ? `${r.job_emails} job email${r.job_emails > 1 ? 's' : ''}` : '',
+    r.filed ? `${r.filed} filed by your rules` : '',
+    r.jobs_added ? `${r.jobs_added} job${r.jobs_added > 1 ? 's' : ''} added` : '',
+  ].filter(Boolean)
+  return parts.length ? parts.join(', ') : 'Nothing new'
 }
 
 function actionText(m: GmailMessage, s: GmailStatus) {
+  if (m.kind === 'job_alert') return alertText(m)
   const job = m.job_id ? `${m.job_title} · ${m.job_company}` : ''
-  const moved = m.moved ? ` · moved to ${s.labels?.[m.kind] ?? 'your label'}` : ''
+  const moved = m.moved ? ` · moved to ${s.labels?.[m.kind as keyof GmailStatus['labels']] ?? 'your label'}` : ''
   switch (m.action) {
     case 'status_changed': return `Updated ${job}${moved}`
     case 'created_job': return `Added ${job} as Applied${moved}`
@@ -455,14 +483,15 @@ function GmailSection() {
             </button>
             {sync.data && !sync.data.error && (
               <span className="text-sm text-muted">
-                {sync.data.job_emails ? `${sync.data.job_emails} job email${sync.data.job_emails > 1 ? 's' : ''} found` : 'No new job emails'}
+                {syncText(sync.data)}
               </span>
             )}
           </div>
           {sync.isError && <p className="text-sm text-danger">{sync.error.message}</p>}
+          <MailRules onChange={refresh} />
           {!!messages.data?.length && (
             <div className="grid gap-2">
-              <h3 className="text-sm font-medium">Recent job emails</h3>
+              <h3 className="text-sm font-medium">Recent job emails and job alerts</h3>
               <ul className="grid gap-2">
                 {messages.data.map((m) => (
                   <li key={m.id} className="rounded-xl border border-line p-3 text-sm">
@@ -584,6 +613,138 @@ function NotificationsSection() {
       )}
       {error && <p className="text-sm text-danger">{error}</p>}
     </section>
+  )
+}
+
+const EMPTY_RULE: MailRuleIn = { name: '', from_match: '', from_name: '', label: '', mark_read: true, archive: true, collect_jobs: false, enabled: true }
+
+/** The user's mail rules: label / mark read / archive mail from a sender, and add the jobs in job alerts. */
+function MailRules({ onChange }: { onChange: () => void }) {
+  const qc = useQueryClient()
+  const rules = useQuery({ queryKey: ['mail-rules'], queryFn: api.mailRules })
+  const presets = useQuery({ queryKey: ['mail-rule-presets'], queryFn: api.mailRulePresets })
+  const [editing, setEditing] = useState<number | 'new' | null>(null)
+  const [applied, setApplied] = useState<Record<number, string>>({})
+  const done = () => {
+    qc.invalidateQueries({ queryKey: ['mail-rules'] })
+    onChange()
+  }
+  const add = useMutation({ mutationFn: api.addMailRule, onSuccess: () => { setEditing(null); done() } })
+  const save = useMutation({ mutationFn: ({ id, r }: { id: number; r: MailRuleIn }) => api.saveMailRule(id, r), onSuccess: () => { setEditing(null); done() } })
+  const remove = useMutation({ mutationFn: api.deleteMailRule, onSuccess: done })
+  const order = useMutation({ mutationFn: api.orderMailRules, onSuccess: done })
+  const apply = useMutation({
+    mutationFn: (id: number) => api.applyMailRule(id, 30),
+    onSuccess: (r, id) => {
+      setApplied((a) => ({ ...a, [id]: `${r.checked} emails checked: ${syncText(r)}${r.jobnet_blocked ? '. JobNet pages need an Israeli address (VPN).' : ''}` }))
+      done()
+    },
+  })
+  const list = rules.data ?? []
+  const have = new Set(list.map((r) => `${r.from_match}|${r.from_name}`))
+  const offered = (presets.data ?? []).filter((p) => !have.has(`${p.from_match}|${p.from_name}`))
+  const move = (i: number, by: number) => {
+    const ids = list.map((r) => r.id)
+    ;[ids[i], ids[i + by]] = [ids[i + by], ids[i]]
+    order.mutate(ids)
+  }
+  const error = [add, save, remove, order, apply].find((m) => m.isError)?.error
+
+  return (
+    <details className="rounded-xl border border-line p-3 text-sm" open={list.length > 0 || undefined}>
+      <summary className="cursor-pointer font-medium">Mail rules{list.length ? ` (${list.length})` : ''}</summary>
+      <p className="mt-2 text-xs text-muted">
+        Mail from a sender gets a label, is marked read and leaves the Inbox, on every check. Rules are tried top to bottom; the first that matches wins.
+        Job emails (application received, rejection, interview) still go to their own labels first. With &ldquo;Add the jobs&rdquo;, job alerts from JobNet and LinkedIn are read and
+        the jobs that pass your search filters are added to your jobs.
+      </p>
+      {list.length > 0 && (
+        <ul className="mt-2 grid gap-2">
+          {list.map((r, i) =>
+            editing === r.id ? (
+              <li key={r.id}><RuleForm initial={r} busy={save.isPending} onCancel={() => setEditing(null)} onSave={(v) => save.mutate({ id: r.id, r: v })} /></li>
+            ) : (
+              <li key={r.id} className={`rounded-xl border border-line p-3 ${r.enabled ? '' : 'opacity-60'}`}>
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="font-medium">{r.name || r.from_match}</span>
+                  <span className="text-xs text-muted">
+                    {r.matched_count} email{r.matched_count === 1 ? '' : 's'}{r.collect_jobs ? ` · ${r.jobs_added} job${r.jobs_added === 1 ? '' : 's'} added` : ''}
+                  </span>
+                </div>
+                <div className="text-xs text-muted">
+                  From <b dir="auto">{r.from_match}</b>{r.from_name && <> named <b dir="auto">{r.from_name}</b></>}
+                  {' → '}
+                  {[r.label && <span key="l">label <b dir="auto">{r.label}</b></span>, r.mark_read && 'mark read', r.archive && 'out of the Inbox', r.collect_jobs && 'add the jobs']
+                    .filter(Boolean)
+                    .map((x, k) => <span key={k}>{k > 0 && ', '}{x}</span>)}
+                  {!r.enabled && ' · off'}
+                </div>
+                <div className="mt-1 flex flex-wrap gap-3 text-xs">
+                  <button type="button" className="text-primary underline" onClick={() => setEditing(r.id)}>Edit</button>
+                  <button type="button" className="text-primary underline" onClick={() => save.mutate({ id: r.id, r: { ...r, enabled: !r.enabled } })}>{r.enabled ? 'Turn off' : 'Turn on'}</button>
+                  <button type="button" className="text-primary underline" disabled={apply.isPending}
+                    onClick={() => confirm('Apply this rule to its mail from the last 30 days? It may take a minute.') && apply.mutate(r.id)}>
+                    {apply.isPending && apply.variables === r.id ? 'Applying…' : 'Apply to the last 30 days'}
+                  </button>
+                  {i > 0 && <button type="button" className="text-primary underline" onClick={() => move(i, -1)}>↑</button>}
+                  {i < list.length - 1 && <button type="button" className="text-primary underline" onClick={() => move(i, 1)}>↓</button>}
+                  <button type="button" className="text-danger underline" onClick={() => confirm('Delete this rule? Mail already filed stays where it is.') && remove.mutate(r.id)}>Delete</button>
+                </div>
+                {applied[r.id] && <p className="mt-1 text-xs text-ok">{applied[r.id]}</p>}
+              </li>
+            ),
+          )}
+        </ul>
+      )}
+      {editing === 'new' ? (
+        <div className="mt-2"><RuleForm initial={EMPTY_RULE} busy={add.isPending} onCancel={() => setEditing(null)} onSave={(v) => add.mutate(v)} /></div>
+      ) : (
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button type="button" className="btn-ghost" onClick={() => setEditing('new')}>+ New rule</button>
+          {offered.map((p) => (
+            <button key={p.name} type="button" className="btn-ghost" disabled={add.isPending} onClick={() => add.mutate(p)} title={`${p.from_match} → ${p.label}`}>
+              + {p.name}
+            </button>
+          ))}
+        </div>
+      )}
+      {error && <p className="mt-2 text-danger">{error.message}</p>}
+    </details>
+  )
+}
+
+function RuleForm({ initial, busy, onSave, onCancel }: { initial: MailRuleIn; busy: boolean; onSave: (r: MailRuleIn) => void; onCancel: () => void }) {
+  const [r, setR] = useState<MailRuleIn>(initial)
+  const text = (key: 'name' | 'from_match' | 'from_name' | 'label', title: string, hint: string) => (
+    <label className="grid gap-1">
+      {title}
+      <input className="input" dir="auto" value={r[key]} placeholder={hint} maxLength={key === 'from_match' ? 320 : 200} onChange={(e) => setR({ ...r, [key]: e.target.value })} />
+    </label>
+  )
+  const check = (key: 'mark_read' | 'archive' | 'collect_jobs', title: string) => (
+    <label className="flex items-center gap-2">
+      <input type="checkbox" checked={r[key]} onChange={(e) => setR({ ...r, [key]: e.target.checked })} />
+      {title}
+    </label>
+  )
+  return (
+    <form className="grid gap-2 rounded-xl border border-line p-3" onSubmit={(e) => { e.preventDefault(); onSave(r) }}>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {text('from_match', 'From', 'info@jobnet.co.il or @linkedin.com')}
+        {text('from_name', 'Sender name (optional)', 'Must match too')}
+        {text('label', 'Gmail label', 'Job search/Other (blank: no label)')}
+        {text('name', 'Rule name (optional)', 'JobNet')}
+      </div>
+      <div className="flex flex-wrap gap-4">
+        {check('mark_read', 'Mark read')}
+        {check('archive', 'Take out of the Inbox')}
+        {check('collect_jobs', 'Add the jobs (JobNet and LinkedIn job alerts)')}
+      </div>
+      <div className="flex gap-2">
+        <button type="submit" className="btn-primary" disabled={busy || !r.from_match.trim()}>{busy ? 'Saving…' : 'Save rule'}</button>
+        <button type="button" className="btn-ghost" onClick={onCancel}>Cancel</button>
+      </div>
+    </form>
   )
 }
 

@@ -20,7 +20,7 @@ src/
     ├── AddJob.tsx        Paste a link (or receive one from Android "Share") or fill in a job by hand
     ├── Stats.tsx         Pipeline and source counts, response rate, log out
     └── Settings.tsx      Where to search, home + distance, titles, skip words, company boards,
-                          CV and skills, Gmail
+                          CV and skills, Gmail (label names, mail rules, recent emails)
 public/                 Icons and static files copied as is
 public-site/            The two public pages for Google's OAuth review (home + privacy), served on :8081
 scripts/make_icons.py   Generates the PNG app icons from code (standard library only)

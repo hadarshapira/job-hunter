@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.collectors import Posting
 from app.models import PostingCache, WorkMode
-from app.services.importer import ParsedJob, guess_work_mode
+from app.services.importer import USER_AGENT, ParsedJob, guess_work_mode
 from app.services.sites.linkedin import GUEST_API, parse_linkedin_html
 
 log = logging.getLogger("jobhunter.linkedin")
@@ -37,7 +37,8 @@ MAX_DETAILS = 80  # job pages read per run; the rest are read in the next run
 MAX_KEYWORDS = 6
 CACHE_DAYS = 30
 DELAY = (1.0, 2.0)  # seconds between requests
-HEADERS = {"Accept-Language": "en-US,en;q=0.9"}
+# The User-Agent is set here too, so a client made without it (the Gmail check's) still reads job pages
+HEADERS = {"Accept-Language": "en-US,en;q=0.9", "User-Agent": USER_AGENT}
 # Region-level locations are too vague for a distance (Central District spans 60+ km)
 _VAGUE = re.compile(r"^(central|center|northern|southern|north|south)\s+district\b|^israel$", re.I)
 
@@ -88,7 +89,7 @@ def parse_cards(html: str) -> list[Card]:
 
 
 async def _get(client: httpx.AsyncClient, url: str, params: dict | None = None) -> httpx.Response:
-    r = await client.get(url, params=params, headers=HEADERS, timeout=30)
+    r = await client.get(url, params=params, headers=HEADERS, timeout=30, follow_redirects=True)
     if r.status_code in (429, 999) or (r.status_code == 403 and "linkedin" in url):
         raise Limited(f"LinkedIn is limiting requests (HTTP {r.status_code}); the rest will be fetched next run")
     return r
@@ -158,7 +159,31 @@ async def collect(
 
     candidates = [c for c in cards.values() if wanted(c.title)]
     stats["linkedin_title_skip"] = len(cards) - len(candidates)
+    postings = await read_cards(session, client, candidates, errors, stats, mode)
+    log.info(
+        "linkedin keywords=%s cards=%d candidates=%d fetched=%d deferred=%d",
+        keywords[:MAX_KEYWORDS],
+        len(cards),
+        len(candidates),
+        stats.get("linkedin_read", 0),
+        stats.get("linkedin_deferred", 0),
+    )
+    return postings
 
+
+async def read_cards(
+    session: AsyncSession,
+    client: httpx.AsyncClient,
+    candidates: list[Card],
+    errors: list[str],
+    stats: dict,
+    mode: dict[str, str] | None = None,
+    max_details: int = MAX_DETAILS,
+) -> list[Posting]:
+    """Postings for these LinkedIn job cards, with the full description from each job page. Pages already
+    read (by anyone) come from posting_cache; at most `max_details` new pages are read, the rest wait.
+    Used by the LinkedIn search and by LinkedIn job-alert emails (services/mail_sources/)."""
+    mode = mode or {}
     # Reuse job pages already read (for any user) instead of fetching them again
     now = datetime.now(UTC)
     await session.execute(delete(PostingCache).where(PostingCache.fetched_at < now - timedelta(days=CACHE_DAYS)))
@@ -185,7 +210,7 @@ async def collect(
                 salary=d.get("salary"),
                 posted_at=_date.fromisoformat(d["posted_at"]) if d.get("posted_at") else None,
             )
-        elif limited or fetched >= MAX_DETAILS:
+        elif limited or fetched >= max_details:
             deferred += 1
             continue
         else:
@@ -241,15 +266,7 @@ async def collect(
             parsed.location = f"{parsed.location}, Israel" if parsed.location else "Israel"
         parsed.extra = {**(parsed.extra or {}), "vague_location": _vague(parsed.location)}
         postings.append(Posting(job=parsed, source="linkedin", external_id=c.id, url=c.url, country="IL"))
-    stats["linkedin_read"] = fetched
+    stats["linkedin_read"] = stats.get("linkedin_read", 0) + fetched
     if deferred:
-        stats["linkedin_deferred"] = deferred
-    log.info(
-        "linkedin keywords=%s cards=%d candidates=%d fetched=%d deferred=%d",
-        keywords[:MAX_KEYWORDS],
-        len(cards),
-        len(candidates),
-        fetched,
-        deferred,
-    )
+        stats["linkedin_deferred"] = stats.get("linkedin_deferred", 0) + deferred
     return postings

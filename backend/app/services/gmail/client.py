@@ -29,6 +29,8 @@ class Mail:
     text: str
     received_at: datetime
     labels: list[str]
+    plain: str = ""  # the text/plain part as sent (job alert parsers read the cards from it)
+    html: str = ""  # the text/html part as sent
 
     @property
     def sender_domain(self) -> str:
@@ -51,9 +53,8 @@ def _words(text: str) -> list[str]:
     return re.sub(r"https?://\S+", " ", text).split()
 
 
-def _body(payload: dict) -> str:
-    """Plain text of a message: the text/plain part, or the HTML part as text when there is no plain part
-    or it is only a stub (LinkedIn's plain part says "Your update from X" and the rejection is in the HTML)."""
+def _parts(payload: dict) -> tuple[str, str]:
+    """The message's text/plain and text/html parts, each joined, as sent."""
     plain, html = [], []
 
     def walk(part: dict) -> None:
@@ -67,9 +68,15 @@ def _body(payload: dict) -> str:
             walk(p)
 
     walk(payload)
-    text = "\n".join(plain)
+    return "\n".join(plain), "\n".join(html)
+
+
+def _body(payload: dict) -> str:
+    """Plain text of a message: the text/plain part, or the HTML part as text when there is no plain part
+    or it is only a stub (LinkedIn's plain part says "Your update from X" and the rejection is in the HTML)."""
+    text, html = _parts(payload)
     if html:
-        html_text = "\n".join(_html_text(h) for h in html)
+        html_text = _html_text(html)
         if len(_words(html_text)) > 2 * len(_words(text)) + 20:
             text = html_text
     # Job recommendations at the bottom (LinkedIn) name other companies and titles: not part of the reply
@@ -81,6 +88,7 @@ def parse_message(m: dict) -> Mail:
     headers = {h["name"].lower(): h["value"] for h in (m.get("payload") or {}).get("headers", [])}
     name, addr = parseaddr(headers.get("from", ""))
     received = datetime.fromtimestamp(int(m.get("internalDate", "0")) / 1000, UTC)
+    plain, html = _parts(m.get("payload") or {})
     return Mail(
         id=m["id"],
         thread_id=m.get("threadId", ""),
@@ -90,6 +98,8 @@ def parse_message(m: dict) -> Mail:
         text=_body(m.get("payload") or {}),
         received_at=received,
         labels=m.get("labelIds", []),
+        plain=plain,
+        html=html,
     )
 
 
