@@ -15,8 +15,9 @@ from sqlalchemy.orm import selectinload
 from app.auth import COOKIE, _serializer, current_user
 from app.config import Settings, get_settings
 from app.db import get_session
-from app.models import GmailAccount, GmailMessage, Job, User, UserSettings
+from app.models import GmailAccount, GmailMessage, Job, MailRule, User, UserSettings
 from app.services.gmail import oauth
+from app.services.gmail import rules as mail_rules
 from app.services.gmail import sync as gsync
 from app.services.gmail.client import Gmail
 
@@ -73,6 +74,62 @@ class GmailMessageOut(BaseModel):
     title_guess: str
     moved: bool
     link: str
+    jobs_found: int = 0
+    jobs_added: int = 0
+    details: dict | None = None
+
+
+def _label(v: str) -> str:
+    v = "/".join(p.strip() for p in (v or "").strip().strip("/").split("/") if p.strip())
+    if len(v) > 200:
+        raise ValueError("Label name is too long (200 characters at most)")
+    if v.upper() in ("INBOX", "SPAM", "TRASH", "UNREAD", "STARRED", "IMPORTANT", "SENT", "DRAFT"):
+        raise ValueError(f"{v} is a Gmail system label; choose another name")
+    return v
+
+
+class MailRuleIn(BaseModel):
+    """A rule for mail from one sender. from_match: an address (info@jobnet.co.il) or a domain (@linkedin.com)."""
+
+    name: str = ""
+    from_match: str
+    from_name: str = ""
+    label: str = ""
+    mark_read: bool = True
+    archive: bool = True
+    collect_jobs: bool = False
+    enabled: bool = True
+
+    @field_validator("from_match")
+    @classmethod
+    def _sender(cls, v: str) -> str:
+        v = mail_rules.clean_match(v)
+        _, _, domain = v.partition("@")
+        if not domain or "." not in domain or " " in v or len(v) > 320:
+            raise ValueError("Enter an email address (info@jobnet.co.il) or a domain (@linkedin.com)")
+        return v
+
+    @field_validator("label")
+    @classmethod
+    def _label_ok(cls, v: str) -> str:
+        return _label(v)
+
+    @field_validator("name", "from_name")
+    @classmethod
+    def _short(cls, v: str) -> str:
+        return v.strip()[:100]
+
+
+class MailRuleOut(MailRuleIn):
+    id: int
+    position: int
+    matched_count: int
+    jobs_added: int
+    last_matched_at: datetime | None
+
+
+class RuleOrder(BaseModel):
+    ids: list[int]
 
 
 class AssignRequest(BaseModel):
@@ -251,6 +308,9 @@ async def _out(session: AsyncSession, acc: GmailAccount | None, msgs: list[Gmail
                 title_guess=m.title_guess,
                 moved=m.moved,
                 link=gsync.gmail_link(acc, m.gmail_id) if acc else "",
+                jobs_found=m.jobs_found or 0,
+                jobs_added=m.jobs_added or 0,
+                details=m.details,
             )
         )
     return out
@@ -261,7 +321,7 @@ async def messages(user: User = Depends(current_user), session: AsyncSession = D
     msgs = (
         await session.scalars(
             select(GmailMessage)
-            .where(GmailMessage.user_id == user.id)
+            .where(GmailMessage.user_id == user.id, GmailMessage.kind != gsync.FILED)  # filing alone isn't news
             .order_by(GmailMessage.created_at.desc())
             .limit(30)
         )
@@ -311,7 +371,7 @@ async def undo(
     settings: Settings = Depends(get_settings),
 ):
     msg = await _message(session, user, msg_id)
-    if msg.action in ("undone", "unmatched"):
+    if msg.action in ("undone", "unmatched") or msg.kind in (gsync.JOB_ALERT, gsync.FILED):
         raise HTTPException(400, "Nothing to undo")
     acc = await session.get(GmailAccount, user.id)
     async with http_client() as client:
@@ -324,3 +384,111 @@ async def undo(
         await gsync.undo(session, gmail, msg)
     await session.commit()
     return (await _out(session, acc, [msg]))[0]
+
+
+# ---------- mail rules ----------
+
+
+def _rule_out(r: MailRule) -> MailRuleOut:
+    return MailRuleOut(
+        id=r.id,
+        name=r.name,
+        from_match=r.from_match,
+        from_name=r.from_name,
+        label=r.label,
+        mark_read=r.mark_read,
+        archive=r.archive,
+        collect_jobs=r.collect_jobs,
+        enabled=r.enabled,
+        position=r.position,
+        matched_count=r.matched_count,
+        jobs_added=r.jobs_added,
+        last_matched_at=r.last_matched_at,
+    )
+
+
+async def _rule(session: AsyncSession, user: User, rule_id: int) -> MailRule:
+    rule = await session.scalar(select(MailRule).where(MailRule.id == rule_id, MailRule.user_id == user.id))
+    if not rule:
+        raise HTTPException(404, "Rule not found")
+    return rule
+
+
+@router.get("/rules", response_model=list[MailRuleOut])
+async def list_rules(user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
+    return [_rule_out(r) for r in await mail_rules.for_user(session, user.id)]
+
+
+@router.get("/rules/presets", response_model=list[MailRuleIn])
+async def rule_presets(user: User = Depends(current_user)):
+    return [MailRuleIn(**p) for p in mail_rules.PRESETS]
+
+
+@router.post("/rules", response_model=MailRuleOut, status_code=201)
+async def create_rule(
+    body: MailRuleIn, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)
+):
+    existing = await mail_rules.for_user(session, user.id)
+    if len(existing) >= 50:
+        raise HTTPException(400, "50 rules at most")
+    # A specific address goes before a whole domain, so "jobalerts@linkedin.com" wins over "@linkedin.com"
+    position = (max((r.position for r in existing), default=-1) + 1) if body.from_match.startswith("@") else 0
+    if not body.from_match.startswith("@"):
+        for r in existing:
+            r.position += 1
+    rule = MailRule(user_id=user.id, position=position, **body.model_dump())
+    session.add(rule)
+    await session.commit()
+    return _rule_out(rule)
+
+
+@router.put("/rules/{rule_id}", response_model=MailRuleOut)
+async def update_rule(
+    rule_id: int, body: MailRuleIn, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)
+):
+    rule = await _rule(session, user, rule_id)
+    for k, v in body.model_dump().items():
+        setattr(rule, k, v)
+    await session.commit()
+    return _rule_out(rule)
+
+
+@router.put("/rules-order", response_model=list[MailRuleOut])
+async def order_rules(
+    body: RuleOrder, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)
+):
+    """Set the order rules are tried in (the first that matches wins)."""
+    rules = {r.id: r for r in await mail_rules.for_user(session, user.id)}
+    if set(body.ids) != set(rules):
+        raise HTTPException(400, "List every rule once")
+    for i, rid in enumerate(body.ids):
+        rules[rid].position = i
+    await session.commit()
+    return [_rule_out(r) for r in await mail_rules.for_user(session, user.id)]
+
+
+@router.delete("/rules/{rule_id}", status_code=204)
+async def delete_rule(rule_id: int, user: User = Depends(current_user), session: AsyncSession = Depends(get_session)):
+    await session.delete(await _rule(session, user, rule_id))
+    await session.commit()
+
+
+@router.post("/rules/{rule_id}/apply")
+async def apply_rule(
+    rule_id: int,
+    days: int = 30,
+    user: User = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    """Run the rule on past mail from its sender (up to 90 days)."""
+    rule = await _rule(session, user, rule_id)
+    acc = await _account(session, user)
+    async with http_client() as client:
+        try:
+            summary = await gsync.apply_rule(session, client, settings, acc, rule, days=max(1, min(days, 90)))
+        except oauth.GmailAuthError as e:
+            raise HTTPException(400, str(e)) from e
+        except httpx.HTTPError as e:
+            raise HTTPException(502, f"Gmail didn't answer ({e.__class__.__name__}); try again") from e
+    return summary

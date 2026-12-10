@@ -25,6 +25,7 @@ SOURCE_LABEL = {
     "greenhouse": "Greenhouse",
     "lever": "Lever",
     "ashby": "Ashby",
+    "jobnet": "JobNet",
 }
 
 
@@ -132,9 +133,22 @@ async def _locate(session: AsyncSession, client: httpx.AsyncClient, postings: li
 
 
 async def _add_for_user(
-    session: AsyncSession, user_id: int, s: UserSettings, postings: list[Posting], funnel: dict | None = None
+    session: AsyncSession,
+    user_id: int,
+    s: UserSettings,
+    postings: list[Posting],
+    funnel: dict | None = None,
+    *,
+    check_source: bool = True,
+    origin: str | None = None,
+    origin_url: str | None = None,
+    added_jobs: list[Job] | None = None,
 ) -> int:
-    """Add the postings that fit this user's settings. `funnel` collects counts per source and skip reason."""
+    """Add the postings that fit this user's settings. `funnel` collects counts per source and skip reason.
+
+    Jobs from a job-alert email (services/mail_sources/) pass check_source=False: the user's mail rule is
+    what switched them on. `origin` / `origin_url` then make the timeline say where the job came from
+    ("Found in a JobNet email", linking to the email). `added_jobs` collects the jobs added."""
     funnel = funnel if funnel is not None else {}
 
     def note(source: str, what: str) -> None:
@@ -170,7 +184,7 @@ async def _add_for_user(
     sources = set(enabled_sources(s))
     added = 0
     for p in postings:
-        if p.source not in sources:
+        if check_source and p.source not in sources:
             continue
         note(p.source, "found")
         if p.key in existing_keys:
@@ -187,6 +201,7 @@ async def _add_for_user(
             note(p.source, "location")
             continue
         job, problems = assess(p.job)
+        problems += job.extra.get("more_issues", [])  # e.g. JobNet: only the email's summary so far
         if s.skip_agencies and agencies.is_agency(job.company, job.description):
             note(p.source, "agency")
             continue
@@ -215,8 +230,10 @@ async def _add_for_user(
             events=[
                 Event(
                     kind="created",
-                    text=f"Found on {SOURCE_LABEL.get(p.source, p.source)}"
+                    text=origin
+                    or f"Found on {SOURCE_LABEL.get(p.source, p.source)}"
                     + (f" (via {job.extra['publisher']})" if job.extra.get("publisher") else ""),
+                    url=origin_url,
                 )
             ],
         )
@@ -227,6 +244,8 @@ async def _add_for_user(
         nearby.setdefault(loose_key(job.title, job.company), []).append((p.lat, p.lon))
         note(p.source, "added")
         added += 1
+        if added_jobs is not None:
+            added_jobs.append(new_job)
     return added
 
 

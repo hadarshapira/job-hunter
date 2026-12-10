@@ -246,8 +246,34 @@ class GmailAccount(Base):
     last_error: Mapped[str] = mapped_column(Text, default="")
 
 
+class MailRule(Base):
+    """The user's own rule for mail from one sender: which Gmail label it gets, whether it's marked read and
+    archived, and whether the jobs it lists are added (services/gmail/rules.py, services/mail_sources/)."""
+
+    __tablename__ = "mail_rules"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(100), default="")
+    # "info@jobnet.co.il" (that address) or "@linkedin.com" (any address at that domain or its subdomains)
+    from_match: Mapped[str] = mapped_column(String(320))
+    from_name: Mapped[str] = mapped_column(String(200), default="")  # optional: the sender name must match too
+    label: Mapped[str] = mapped_column(String(200), default="")  # "" = no label
+    mark_read: Mapped[bool] = mapped_column(Boolean, default=True)
+    archive: Mapped[bool] = mapped_column(Boolean, default=True)  # take out of the Inbox
+    collect_jobs: Mapped[bool] = mapped_column(Boolean, default=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)  # tried in this order; the first match wins
+    matched_count: Mapped[int] = mapped_column(Integer, default=0)
+    jobs_added: Mapped[int] = mapped_column(Integer, default=0)
+    last_matched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class GmailMessage(Base):
-    """A job-related email the app acted on (other mail is never stored)."""
+    """An email the app acted on: a job email (confirmation / rejection / interview), a job alert whose jobs
+    were read (job_alert), or mail a rule filed (filed). Only sender, subject, date and what was done: never
+    the body. Other mail is never stored."""
 
     __tablename__ = "gmail_messages"
     __table_args__ = (UniqueConstraint("user_id", "gmail_id", name="uq_gmail_user_message"),)
@@ -259,10 +285,14 @@ class GmailMessage(Base):
     sender: Mapped[str] = mapped_column(String(320), default="")
     subject: Mapped[str] = mapped_column(String(500), default="")
     received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    kind: Mapped[str] = mapped_column(String(20))  # confirmation | rejection | interview
+    kind: Mapped[str] = mapped_column(String(20))  # confirmation | rejection | interview | job_alert | filed
     job_id: Mapped[int | None] = mapped_column(ForeignKey("jobs.id", ondelete="SET NULL"))
-    # status_changed | created_job | no_change | unmatched | undone
+    # status_changed | created_job | no_change | unmatched | undone; filed (by a rule) | jobs (a job alert read)
     action: Mapped[str] = mapped_column(String(20))
+    rule_id: Mapped[int | None] = mapped_column(ForeignKey("mail_rules.id", ondelete="SET NULL"))
+    jobs_found: Mapped[int] = mapped_column(Integer, default=0)  # job alert: jobs listed in the email
+    jobs_added: Mapped[int] = mapped_column(Integer, default=0)  # ... and added to the user's jobs
+    details: Mapped[dict | None] = mapped_column(JSON)  # job alert: why the others were skipped, and the titles added
     previous_status: Mapped[str | None] = mapped_column(String(20))
     moved: Mapped[bool] = mapped_column(Boolean, default=False)  # moved out of the Inbox to the label
     company_guess: Mapped[str] = mapped_column(String(200), default="")

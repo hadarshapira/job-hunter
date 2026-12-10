@@ -4,6 +4,7 @@
 1. **Site extractors** (`app/services/sites/__init__.py`), tried in order:
    - `ats`: Greenhouse (including company pages with `?gh_jid=`), Lever, Ashby, through their public JSON APIs
    - `linkedin`: LinkedIn job links (`/jobs/view/<id>`, `?currentJobId=`, `lnkd.in`), read from the public guest job page
+   - `jobnet`: JobNet links (`jobnet.co.il/jobs?positionid=<id>`), always rebuilt without `AutoSendCV` and tracking, read from the page's schema.org microdata
 2. **Generic HTML**: schema.org `JobPosting` JSON-LD.
 3. **Metadata fallback**: `og:title` / `<title>` / description, marked incomplete.
 4. **Quality check** (`app/services/quality.py`), run on every result:
@@ -15,6 +16,8 @@
 - **JSearch:** the search path is `/search-v2` (`/search` was retired). `job_country` is often `US` for Israeli jobs ("Tel Aviv-Yafo, US"), and city names can be in Hebrew. The place name decides (`geo.in_israel`), coordinates outside Israel are dropped and re-geocoded (`jsearch.to_posting`).
 - **Greenhouse:** new `job-boards.greenhouse.io` pages are JavaScript-only; always use the boards API.
 - **LinkedIn:** no JSON-LD; read the guest job page (`sites/linkedin.py`).
+- **JobNet:** JobPosting as *microdata* (`itemprop`), not JSON-LD; the location is one `jobLocation` per region with a city list ("תל אביב, רמת גן וגבעתיים"), split by `sites/jobnet.split_cities`. Hidden employers ("חברה דיסקרטית") are agency posts. The site answers 403 outside Israel (needs a VPN on the server). Never open a link with `AutoSendCV=true`.
+- **Job-alert emails** (`services/mail_sources/`): the email gives only cards (JobNet: a ~150-character teaser); the job's own page gives the description. Each sender has a synthetic email fixture (`tests/fixtures/jobnet_email.html`, the LinkedIn alert text in `tests/test_mail_sources.py`).
 - **Long descriptions:** work mode is often mentioned only at the end; always scan the whole text.
 
 ## Rules

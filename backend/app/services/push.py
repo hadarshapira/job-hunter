@@ -85,6 +85,11 @@ async def send(session: AsyncSession, notes: list[Note]) -> int:
     return sent
 
 
+def discard_queued(session: AsyncSession) -> None:
+    """Drop what was queued (a catch-up over past mail shouldn't buzz the phone for every email)."""
+    session.info.pop(_KEY, None)
+
+
 async def send_queued(session: AsyncSession) -> int:
     """Send what was queued on this session (call after commit)."""
     notes = session.info.pop(_KEY, [])

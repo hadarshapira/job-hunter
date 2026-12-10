@@ -29,6 +29,7 @@ log = logging.getLogger(__name__)
 
 PROMPT_VERSION = 1
 SKIP_STATUSES = (Status.rejected, Status.archived, Status.ghosted)  # no point grading these
+MIN_TEXT = 200  # characters of description a job needs before it's worth an AI grade
 RUN_LIMIT = 40  # jobs per scheduled run; the rest wait for the next run
 PARALLEL = 4
 
@@ -228,7 +229,13 @@ async def grade_pending(maker: async_sessionmaker, limit: int = RUN_LIMIT) -> di
                     .order_by(Job.created_at.desc())
                 )
             ).all()
-            todo = [j for j in jobs if (j.ai_match or {}).get("key") != fingerprint(j, profile, s)][: limit - graded]
+            # A job without a real description (only an email's summary, a page that couldn't be read) waits:
+            # grading it would cost a call and say little. It's graded once the description arrives.
+            todo = [
+                j
+                for j in jobs
+                if (j.ai_match or {}).get("key") != fingerprint(j, profile, s) and len(j.description or "") >= MIN_TEXT
+            ][: limit - graded]
             if not todo:
                 continue
             sem = asyncio.Semaphore(PARALLEL)
