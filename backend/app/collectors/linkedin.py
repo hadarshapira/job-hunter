@@ -197,12 +197,14 @@ async def collect(
 
     candidates = [c for c in cards.values() if wanted(c.title)]
     stats["linkedin_title_skip"] = len(cards) - len(candidates)
-    postings = await read_cards(session, client, candidates, errors, stats, mode, throttle=throttle)
-    stats["linkedin_waits"] = throttle.waited
+    # Job pages get their own wait budget: searching all phrases alone can use most of one (~37 of 40 measured)
+    reading = Throttle()
+    postings = await read_cards(session, client, candidates, errors, stats, mode, throttle=reading)
+    stats["linkedin_waits"] = throttle.waited + reading.waited
     log.info(
         "linkedin keywords=%s waits=%d cards=%d candidates=%d fetched=%d deferred=%d",
         keywords[:MAX_KEYWORDS],
-        throttle.waited,
+        stats["linkedin_waits"],
         len(cards),
         len(candidates),
         stats.get("linkedin_read", 0),
