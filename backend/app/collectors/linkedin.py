@@ -34,9 +34,13 @@ PAST_WEEK = "r604800"
 MAX_PAGES = 8  # per title phrase: up to 80 newest jobs
 MODE_PAGES = 3  # per title phrase, for each of Remote / Hybrid
 MAX_DETAILS = 80  # job pages read per run; the rest are read in the next run
-MAX_KEYWORDS = 6
+MAX_KEYWORDS = 10
 CACHE_DAYS = 30
-DELAY = (1.0, 2.0)  # seconds between requests
+DELAY = (3.0, 5.0)  # seconds between requests
+# LinkedIn answers 429 after a handful of quick requests, but only for ~15-20 seconds: wait it out and
+# ask again rather than give up the run (giving up on the first 429 left every run with 0 jobs)
+LIMIT_WAIT = (20.0, 30.0)
+MAX_LIMIT_WAITS = 40  # per run: at most ~15 extra minutes, then the rest waits for the next run
 # The User-Agent is set here too, so a client made without it (the Gmail check's) still reads job pages
 HEADERS = {"Accept-Language": "en-US,en;q=0.9", "User-Agent": USER_AGENT}
 # Region-level locations are too vague for a distance (Central District spans 60+ km)
@@ -45,6 +49,14 @@ _VAGUE = re.compile(r"^(central|center|northern|southern|north|south)\s+district
 
 class Limited(Exception):
     pass
+
+
+@dataclass
+class Throttle:
+    """How many more times this run may wait out a 429 before stopping."""
+
+    waits_left: int = MAX_LIMIT_WAITS
+    waited: int = 0
 
 
 @dataclass
@@ -88,19 +100,34 @@ def parse_cards(html: str) -> list[Card]:
     return cards
 
 
-async def _get(client: httpx.AsyncClient, url: str, params: dict | None = None) -> httpx.Response:
-    r = await client.get(url, params=params, headers=HEADERS, timeout=30, follow_redirects=True)
-    if r.status_code in (429, 999) or (r.status_code == 403 and "linkedin" in url):
-        raise Limited(f"LinkedIn is limiting requests (HTTP {r.status_code}); the rest will be fetched next run")
-    return r
+async def _get(
+    client: httpx.AsyncClient, url: str, params: dict | None = None, throttle: Throttle | None = None
+) -> httpx.Response:
+    while True:
+        r = await client.get(url, params=params, headers=HEADERS, timeout=30, follow_redirects=True)
+        if not (r.status_code in (429, 999) or (r.status_code == 403 and "linkedin" in url)):
+            return r
+        if throttle is None or throttle.waits_left <= 0:
+            raise Limited(f"LinkedIn is limiting requests (HTTP {r.status_code}); the rest will be fetched next run")
+        throttle.waits_left -= 1
+        throttle.waited += 1
+        await asyncio.sleep(random.uniform(*LIMIT_WAIT))
 
 
 async def _pause() -> None:
     await asyncio.sleep(random.uniform(*DELAY))
 
 
-async def search_ids(client: httpx.AsyncClient, keyword: str, pages: int, workplace: str | None = None) -> list[Card]:
-    """Newest-first cards for one keyword, paging until results run out or repeat."""
+async def search_ids(
+    client: httpx.AsyncClient,
+    keyword: str,
+    pages: int,
+    workplace: str | None = None,
+    throttle: Throttle | None = None,
+    keep: Callable[[Card], None] | None = None,
+) -> list[Card]:
+    """Newest-first cards for one keyword, paging until results run out or repeat. Each new card is also
+    handed to `keep` as soon as it's read, so the pages already read survive a Limited error."""
     seen: dict[str, Card] = {}
     for page in range(pages):
         params = {
@@ -114,7 +141,7 @@ async def search_ids(client: httpx.AsyncClient, keyword: str, pages: int, workpl
             params["f_WT"] = workplace
         if page or workplace:
             await _pause()
-        r = await _get(client, SEARCH, params)
+        r = await _get(client, SEARCH, params, throttle)
         if r.status_code == 400 or r.status_code == 404:
             break  # past the last page
         r.raise_for_status()
@@ -122,6 +149,8 @@ async def search_ids(client: httpx.AsyncClient, keyword: str, pages: int, workpl
         new = [c for c in cards if c.id not in seen]
         for c in new:
             seen[c.id] = c
+            if keep:
+                keep(c)
         if len(cards) < 10 or not new:
             break
     return list(seen.values())
@@ -143,14 +172,23 @@ async def collect(
     """LinkedIn postings for the given title phrases. `wanted(title)` decides which jobs are worth reading."""
     cards: dict[str, Card] = {}
     mode: dict[str, str] = {}
+    throttle = Throttle()
+
+    def keep(c: Card) -> None:
+        cards.setdefault(c.id, c)
+
+    def keep_as(m: str) -> Callable[[Card], None]:
+        def _keep(c: Card) -> None:
+            cards.setdefault(c.id, c)
+            mode[c.id] = m
+
+        return _keep
+
     try:
         for kw in keywords[:MAX_KEYWORDS]:
-            for c in await search_ids(client, kw, MAX_PAGES):
-                cards.setdefault(c.id, c)
+            await search_ids(client, kw, MAX_PAGES, throttle=throttle, keep=keep)
             for wt, m in (("2", WorkMode.remote), ("3", WorkMode.hybrid)):
-                for c in await search_ids(client, kw, MODE_PAGES, workplace=wt):
-                    cards.setdefault(c.id, c)
-                    mode[c.id] = m
+                await search_ids(client, kw, MODE_PAGES, workplace=wt, throttle=throttle, keep=keep_as(m))
     except Limited as e:
         errors.append(str(e))
     except httpx.HTTPError as e:
@@ -159,10 +197,12 @@ async def collect(
 
     candidates = [c for c in cards.values() if wanted(c.title)]
     stats["linkedin_title_skip"] = len(cards) - len(candidates)
-    postings = await read_cards(session, client, candidates, errors, stats, mode)
+    postings = await read_cards(session, client, candidates, errors, stats, mode, throttle=throttle)
+    stats["linkedin_waits"] = throttle.waited
     log.info(
-        "linkedin keywords=%s cards=%d candidates=%d fetched=%d deferred=%d",
+        "linkedin keywords=%s waits=%d cards=%d candidates=%d fetched=%d deferred=%d",
         keywords[:MAX_KEYWORDS],
+        throttle.waited,
         len(cards),
         len(candidates),
         stats.get("linkedin_read", 0),
@@ -179,11 +219,13 @@ async def read_cards(
     stats: dict,
     mode: dict[str, str] | None = None,
     max_details: int = MAX_DETAILS,
+    throttle: Throttle | None = None,
 ) -> list[Posting]:
     """Postings for these LinkedIn job cards, with the full description from each job page. Pages already
     read (by anyone) come from posting_cache; at most `max_details` new pages are read, the rest wait.
     Used by the LinkedIn search and by LinkedIn job-alert emails (services/mail_sources/)."""
     mode = mode or {}
+    throttle = throttle or Throttle()
     # Reuse job pages already read (for any user) instead of fetching them again
     now = datetime.now(UTC)
     await session.execute(delete(PostingCache).where(PostingCache.fetched_at < now - timedelta(days=CACHE_DAYS)))
@@ -217,7 +259,7 @@ async def read_cards(
             parsed = None
             try:
                 await _pause()
-                r = await _get(client, GUEST_API.format(id=c.id))
+                r = await _get(client, GUEST_API.format(id=c.id), throttle=throttle)
                 fetched += 1
                 if r.status_code == 200:
                     parsed = parse_linkedin_html(r.text)

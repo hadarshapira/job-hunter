@@ -21,6 +21,7 @@ def no_linkedin_delay(monkeypatch):
     from app.collectors import linkedin
 
     monkeypatch.setattr(linkedin, "DELAY", (0, 0))
+    monkeypatch.setattr(linkedin, "LIMIT_WAIT", (0, 0))
 
 
 @pytest.fixture
