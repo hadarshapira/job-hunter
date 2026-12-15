@@ -150,3 +150,36 @@ async def test_linkedin_rate_limit_keeps_what_it_has(maker, fast_geo):
     async with maker() as s:
         titles = set((await s.scalars(select(Job.title).where(Job.user_id == uid))).all())
     assert "Senior Data Engineer" in titles  # first page was kept
+
+
+def _full_page(start: int) -> str:
+    return "".join(card(str(1000 + start + i), "Senior Data Engineer", "Acme", "Haifa, Israel") for i in range(10))
+
+
+async def test_linkedin_waits_out_a_429_and_asks_again():
+    calls = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        calls.append(req.url.params["start"])
+        if len(calls) == 2:  # second page refused once
+            return httpx.Response(429)
+        start = int(req.url.params["start"])
+        return httpx.Response(200, text=_full_page(start) if start < 30 else "")
+
+    throttle = linkedin.Throttle()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        cards = await linkedin.search_ids(c, "data engineer", 8, throttle=throttle)
+    assert len(cards) == 30 and throttle.waited == 1
+    assert calls == ["0", "10", "10", "20", "30"]  # the refused page was asked again
+
+
+async def test_linkedin_pages_read_before_a_stop_are_kept():
+    def handler(req: httpx.Request) -> httpx.Response:
+        start = int(req.url.params["start"])
+        return httpx.Response(200, text=_full_page(start)) if start < 20 else httpx.Response(429)
+
+    kept: list = []
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+        with pytest.raises(linkedin.Limited):
+            await linkedin.search_ids(c, "data engineer", 8, throttle=linkedin.Throttle(waits_left=2), keep=kept.append)
+    assert len(kept) == 20  # both full pages survive the stop
