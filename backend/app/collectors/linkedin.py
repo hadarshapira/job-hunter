@@ -40,7 +40,9 @@ DELAY = (3.0, 5.0)  # seconds between requests
 # LinkedIn answers 429 after a handful of quick requests, but only for ~15-20 seconds: wait it out and
 # ask again rather than give up the run (giving up on the first 429 left every run with 0 jobs)
 LIMIT_WAIT = (20.0, 30.0)
-MAX_LIMIT_WAITS = 70  # per search and again for job pages: at most ~30 extra minutes each, then the rest waits for the next run
+MAX_LIMIT_WAITS = (
+    70  # per search and again for job pages: at most ~30 extra minutes each, then the rest waits for the next run
+)
 # The User-Agent is set here too, so a client made without it (the Gmail check's) still reads job pages
 HEADERS = {"Accept-Language": "en-US,en;q=0.9", "User-Agent": USER_AGENT}
 # Region-level locations are too vague for a distance (Central District spans 60+ km)
