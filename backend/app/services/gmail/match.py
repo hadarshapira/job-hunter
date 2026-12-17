@@ -11,6 +11,7 @@ from app.services.gmail.client import Mail
 # Senders that send mail on behalf of many companies: their domain says nothing about the company
 ATS_DOMAINS = (
     "greenhouse.io",
+    "greenhouse-mail.io",  # no-reply@us.greenhouse-mail.io
     "lever.co",
     "ashbyhq.com",
     "comeet.co",
@@ -36,6 +37,8 @@ ATS_DOMAINS = (
     "taleo.net",
     "successfactors.com",
     "personio.de",
+    "hunterhrms.com",  # Israeli ATS: Priority Software, Elbit, Gtech... all from one address
+    "adamtotal.com",  # Israeli ATS (Adam Total)
 )
 _GENERIC_NAME = re.compile(
     r"\b(careers?|jobs?|recruit(ing|ment|er|ers)?|talent( acquisition)?|hiring|team|hr|people|no-?reply|notifications?|"
@@ -62,12 +65,16 @@ _COMPANY_IN_TEXT = [
     re.compile(
         r"(?:the|our) (?P<c>[A-Z][\w&.'\-]{1,30}(?: [A-Z][\w&.'\-]{1,30})?) (?:team|recruiting team|talent team)\b"
     ),
+    # "תודה על הגשת מועמדותך - אלביט מערכות" (subject), "הגשת מועמדותך לGtech"
+    re.compile(r"מועמדות\S*\s+[-–|]\s+(?P<c>[^\n!.,]{2,40}?)\s*!?\s*$"),
+    re.compile(r"מועמדותך ל(?P<c>[A-Za-z][\w&.'\- ]{1,40}?)(?:[,.!\n]| -|$)"),
 ]
 _TITLE_IN_TEXT = [
     re.compile(r"(?:for|to) (?:the|our) (?P<t>[^\n,.!]{3,80}?) (?:position|role|job|opening)\b", re.I),
     re.compile(r"(?:position|role) of (?P<t>[^\n,.!]{3,80}?)(?: at |[,.!\n]|$)", re.I),
     re.compile(r"application for (?:the )?(?P<t>[^\n,.!]{3,80}?)(?: at | with | position| role|[,.!\n]|$)", re.I),
-    re.compile(r"(?:למשרת|לתפקיד) (?P<t>[^\n,.!]{3,60})"),
+    # not "לתפקיד אליו הגשת מועמדות" ("the role you applied to")
+    re.compile(r"(?:למשרת|לתפקיד) (?!(?:ש?אליו|ש?אליה|זה|הזה|המתאים|אחר|אחרים)\b)(?P<t>[^\n,.!]{3,60})"),
 ]
 
 
@@ -110,24 +117,33 @@ def _domain_names(domain: str) -> list[str]:
     return [_norm(p) for p in core]
 
 
+_NAME_TAIL = re.compile(r"\s+[-–—|:]\s+.*$|\s*\(.*$")
+
+
+def company_names(company: str) -> list[str]:
+    """The company's name as an email may write it: "AutoDS - Automatic Dropshipping Tools" is also "AutoDS"."""
+    key = company_key(company)
+    short = company_key(_NAME_TAIL.sub("", company or ""))
+    return [k for k in dict.fromkeys((key, short)) if len(k) >= 2]
+
+
 def score(mail: Mail, job: Job, linked_thread_jobs: set[int]) -> int:
     """How strongly the email points to this job (0 = not at all)."""
     points = 0
     if job.id in linked_thread_jobs:
         points += 10
-    key = company_key(job.company)
-    if len(key) >= 2:
+    keys = company_names(job.company)
+    if keys:
         subject, body, name = _norm(mail.subject), _norm(mail.text[:4000]), _norm(mail.sender_name)
-        first_word = key.split()[0]
-        if key in _domain_names(mail.sender_domain) or (
-            len(first_word) >= 4 and first_word in _domain_names(mail.sender_domain)
-        ):
+        domain = _domain_names(mail.sender_domain)
+        first_word = keys[0].split()[0]
+        if any(k in domain for k in keys) or (len(first_word) >= 4 and first_word in domain):
             points += 3
-        if _contains(name, key):
+        if any(_contains(name, k) for k in keys):
             points += 3
-        if _contains(subject, key):
+        if any(_contains(subject, k) for k in keys):
             points += 3
-        elif _contains(body, key):
+        elif any(_contains(body, k) for k in keys):
             points += 2
     if points and job.title:
         title = _norm(job.title)
@@ -157,6 +173,10 @@ def best_job(mail: Mail, kind: str, jobs: list[Job], linked_thread_jobs: set[int
     # Several jobs at the same company: pick the one whose status fits the email (a rejection is
     # about a job you applied to, not one you only saved). Still unclear -> None, the user assigns it.
     likely = [j for j in tied if j.status in _LIKELY[kind]]
+    if len(likely) > 1 and kind == CONFIRMATION:
+        # "Thank you for applying to Wiz!" with no title, and Wiz has a saved job and a new one:
+        # you save a job before applying to it, so the one saved job is the one you applied to
+        likely = [j for j in likely if j.status == Status.saved]
     return likely[0] if len(likely) == 1 else None
 
 
