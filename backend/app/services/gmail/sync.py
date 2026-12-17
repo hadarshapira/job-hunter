@@ -212,8 +212,9 @@ async def _status_email(session: AsyncSession, gmail: Gmail, account: GmailAccou
     )
     session.add(msg)
     job = best_job(mail, kind, jobs, thread_jobs)
-    if job is None and kind == CONFIRMATION and g.company and not any(score(mail, j, thread_jobs) >= 3 for j in jobs):
-        # Applied somewhere the app didn't know about: add the job
+    if job is None and kind == CONFIRMATION and g.company and not any(score(mail, j, thread_jobs) >= 2 for j in jobs):
+        # Applied somewhere the app didn't know about: add the job. A company the email names anywhere
+        # (2 = only in the body) is one you have jobs at: leave it to the user rather than add a duplicate.
         title = g.title or "Position from email"
         job = Job(
             user_id=account.user_id,

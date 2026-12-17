@@ -11,11 +11,11 @@ from sqlalchemy import select
 
 from app import api_gmail
 from app.config import get_settings
-from app.models import GmailAccount, GmailMessage, Job
+from app.models import GmailAccount, GmailMessage, Job, Status
 from app.services.gmail import oauth
 from app.services.gmail.classify import CONFIRMATION, INTERVIEW, REJECTION, classify
 from app.services.gmail.client import Mail
-from app.services.gmail.match import guess
+from app.services.gmail.match import best_job, guess, score
 from tests.conftest import new_client, signup
 
 
@@ -230,6 +230,81 @@ def _mail(subject: str, text: str, name: str = "", addr: str = "no-reply@greenho
 def test_guess_company_and_title(mail, company, title):
     g = guess(mail)
     assert g.company == company and g.title == title
+
+
+def _job(jid: int, company: str, title: str, status: Status) -> Job:
+    return Job(id=jid, user_id=1, company=company, title=title, status=status)
+
+
+_WIZ = _mail(
+    "Thank you for applying to Wiz!",
+    "Thank you for your interest in Wiz, a proud part of Google Cloud!\n\nWe've received your application. "
+    "Our team will review your application and be in touch if your qualifications match our needs for the role.",
+    addr="no-reply@us.greenhouse-mail.io",
+)
+_VIA = _mail(
+    "Wow - thanks for applying to Via!",
+    "Good news — we now know that you'd like to join our team!\nWhile we're not able to reach out to every "
+    "applicant, if your skills and experience are a strong match for the role, we will reach out to you soon!",
+    addr="no-reply@us.greenhouse-mail.io",
+)
+
+
+def test_confirmation_without_title_goes_to_the_one_saved_job():
+    # The email names no job; you save a job before applying to it, so the saved one is it
+    wiz = [_job(1, "Wiz", "Backend Engineer", Status.saved), _job(2, "Wiz", "Expert Backend Engineer", Status.new)]
+    assert classify(_WIZ.subject, _WIZ.text, _WIZ.sender_email) == CONFIRMATION
+    assert best_job(_WIZ, CONFIRMATION, wiz, set()).id == 1
+    via = [
+        _job(3, "Via", "Software & Data Engineer", Status.rejected),
+        _job(4, "Via", "Analytics Engineer", Status.new),
+        _job(5, "Via", "Senior Backend Engineer", Status.saved),
+        _job(6, "Via", "Senior Backend Engineer, Voice AI", Status.new),
+    ]
+    assert best_job(_VIA, CONFIRMATION, via, set()).id == 5
+
+
+def test_confirmation_without_title_stays_unclear_with_two_saved_jobs():
+    jobs = [_job(1, "Wiz", "Backend Engineer", Status.saved), _job(2, "Wiz", "Data Engineer", Status.saved)]
+    assert best_job(_WIZ, CONFIRMATION, jobs, set()) is None
+
+
+def test_company_with_a_long_name_matches_its_short_name():
+    autods = _job(1, "AutoDS - Automatic Dropshipping Tools", "Senior Data Engineer", Status.saved)
+    mail = _mail("Thank you for applying to AutoDS", "We received your application.", addr="no-reply@greenhouse.io")
+    assert score(mail, autods, set()) >= 3
+    assert best_job(mail, CONFIRMATION, [autods], set()) is autods
+
+
+def test_ats_sender_domain_is_not_the_company():
+    # An ATS that sends for many companies: its domain must not become a job, nor match one
+    mail = _mail(
+        "Thank you for your application!",
+        "Dear Hadar, Thank you for submitting your application to Priority Software.",
+        addr="donotreply@hunterhrms.com",
+    )
+    assert guess(mail).company == "Priority Software"
+    assert score(mail, _job(1, "Hunterhrms", "Position from email", Status.applied), set()) == 0
+    adam = _mail("תודה על הגשת מועמדות!", "קורות החיים שלך נקלטו בהצלחה במערכת שלנו.", addr="mail@adamtotal.com")
+    assert guess(adam).company == ""
+    assert guess(_WIZ).company == "Wiz"
+
+
+@pytest.mark.parametrize(
+    "subject,text,company,title",
+    [
+        (
+            "תודה על הגשת מועמדותך - אלביט מערכות",
+            "תודה שהגשת מועמדות. נבחן את התאמתך לתפקיד אליו הגשת מועמדות או עבור תפקידים אחרים.",
+            "אלביט מערכות",
+            "",
+        ),
+        ("הגשת מועמדותך לGtech", "קורות החיים שלך התקבלו.", "Gtech", ""),
+    ],
+)
+def test_guess_hebrew_ats_subjects(subject, text, company, title):
+    g = guess(_mail(subject, text, addr="donotreply@hunterhrms.com"))
+    assert (g.company, g.title) == (company, title)
 
 
 # ---------- fake Google ----------
@@ -584,6 +659,21 @@ async def test_unknown_job_is_added_as_applied(authed, google):
     assert r.status_code == 200 and r.json()["action"] == "undone"
     assert (await authed.get("/api/jobs")).json() == []
     assert "INBOX" in google.inbox["1"]["labelIds"]
+
+
+async def test_confirmation_naming_a_known_company_only_in_the_body_adds_no_duplicate(authed, google):
+    a = await add_job(authed, "Big Data Engineer", "Similarweb", status="applied")
+    b = await add_job(authed, "Data Team Lead", "Similarweb", status="rejected")
+    await connect(authed, google)
+    google.add(
+        "1",
+        "We got your application!",
+        "Thank you for applying to Similarweb. We will review your application.",
+        sender="no-reply@us.greenhouse-mail.io",
+    )
+    r = (await authed.post("/api/gmail/sync")).json()
+    assert r["unmatched"] == 1
+    assert sorted(j["id"] for j in (await authed.get("/api/jobs")).json()) == sorted([a, b])
 
 
 async def test_unclear_rejection_waits_for_user(authed, google):

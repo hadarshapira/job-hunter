@@ -169,7 +169,7 @@ Every 5 minutes for all users (`worker.py`), or **Check now** (`POST /api/gmail/
    - **A reply in an interview thread** that matches none of these ("great, talk to you then") is treated as interview mail when the thread already has an interview email linked to a job, so it's filed with the rest of the conversation.
    - **Application received:** "thank you for applying", "we received your application", "קיבלנו את קורות החיים"…
    - None of these → not stored at all.
-4. **Which job is it about?** (`match.py`). Each of your jobs gets points: same email thread as a job already linked +10, company in the sender's domain +3, in the sender's name +3, in the subject +3 (or body +2), job title in the text +3 (or most of its words +1). The job wins if it has 3+ points and is clearly ahead. If several jobs at one company are close, the one whose status fits the email wins; a rejection, for example, goes to a job you applied to. Still unclear → **unmatched**.
+4. **Which job is it about?** (`match.py`). Each of your jobs gets points: same email thread as a job already linked +10, company in the sender's domain +3, in the sender's name +3, in the subject +3 (or body +2), job title in the text +3 (or most of its words +1). The job wins if it has 3+ points and is clearly ahead. A company with a long name also matches its short one ("AutoDS - Automatic Dropshipping Tools" = "AutoDS"). Senders that mail for many companies (Greenhouse, Hunter HRMS, Adam Total, LinkedIn…) don't count as the company. If several jobs at one company are close, the one whose status fits the email wins; a rejection, for example, goes to a job you applied to, and a confirmation that names no job goes to the company's one *saved* job (you save a job before applying). Still unclear → **unmatched**: the email stays in the Inbox until you pick the job.
 5. **Act on it:**
 
    | Email | Status change (only forward, never back) | Gmail |
@@ -178,7 +178,7 @@ Every 5 minutes for all users (`worker.py`), or **Check now** (`POST /api/gmail/
    | Interview invitation | new / saved / applied / screening → **interview** | moved to your *Interview* label |
    | Rejection | anything except offer / rejected → **rejected** | moved to your *Rejection* label |
 
-   The job's timeline gets "Rejection email from …" with a link to the email. A confirmation for a company that isn't in your jobs creates the job (source **email**) and marks it applied. Job emails stay unread.
+   The job's timeline gets "Rejection email from …" with a link to the email. A confirmation for a company that isn't in your jobs creates the job (source **email**) and marks it applied. A confirmation that names a company you already have jobs at, even only in its body, never creates a second one: it waits as unmatched. Job emails stay unread.
 6. **Not a job email, but a mail rule covers the sender** → it gets the rule's label, and is marked read and taken out of the Inbox if the rule says so (kind **filed**). Mail already filed that way is left alone. Other mail isn't touched.
 7. Only mail the app acted on is stored (`gmail_messages`): sender, subject, date, kind and what was done. Never the body.
 8. **JobNet jobs still waiting for their page** (see below) are tried again.
