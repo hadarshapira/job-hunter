@@ -24,6 +24,16 @@ def dedup_key(title: str, company: str, location: str) -> str:
     return f"{company_key(company)}|{_norm(title)}|{city}"
 
 
+def same_text(a: str, b: str, threshold: float = 0.9) -> bool:
+    """Two job descriptions that are the same ad (the same job posted with another city): 90% of their words shared.
+
+    Short texts (a JobNet teaser, a missing description) say too little to decide."""
+    wa, wb = set(_norm(a).split()), set(_norm(b).split())
+    if len(a or "") < 200 or len(b or "") < 200 or not wa or not wb:
+        return False
+    return len(wa & wb) / len(wa | wb) >= threshold
+
+
 def loose_key(title: str, company: str) -> str:
     """company|title without the city: a candidate duplicate, confirmed by distance (see ingest)."""
     return f"{company_key(company)}|{_norm(title)}"

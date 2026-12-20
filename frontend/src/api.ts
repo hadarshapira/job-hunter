@@ -117,6 +117,7 @@ export interface SearchSettings {
   skip_agencies: boolean
   sources: string[]
   ai_grading: boolean
+  ghost_after_days: number
   ai_available: boolean
 }
 

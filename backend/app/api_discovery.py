@@ -14,7 +14,7 @@ from app.collectors.jsearch import quota_remaining
 from app.config import get_settings
 from app.db import SessionLocal, get_session
 from app.models import COLLECT_SOURCES, CollectionRun, Company, GeoCache, User
-from app.services import ai_match, ingest, matching
+from app.services import ai_match, ghosting, ingest, matching
 from app.services.geo import USER_AGENT, geocode, normalize_place
 
 router = APIRouter(prefix="/api")
@@ -32,6 +32,7 @@ class SettingsIn(BaseModel):
     skip_agencies: bool = True
     sources: list[str] = Field(default_factory=lambda: list(COLLECT_SOURCES))
     ai_grading: bool = False
+    ghost_after_days: int = Field(default=30, ge=0, le=365)  # 0 = never
 
 
 class SettingsOut(SettingsIn):
@@ -67,6 +68,7 @@ async def _out(session: AsyncSession, s) -> SettingsOut:
         skip_agencies=s.skip_agencies,
         sources=ingest.enabled_sources(s),
         ai_grading=s.ai_grading,
+        ghost_after_days=s.ghost_after_days,
         ai_available=ai_match.available(),
         home_found=label,
         home_lat=s.home_lat,
@@ -109,6 +111,8 @@ async def put_user_settings(
     s.sources = sources
     s.ai_grading = body.ai_grading
     s.skip_agencies = body.skip_agencies
+    s.ghost_after_days = body.ghost_after_days
+    await ghosting.mark_for_user(session, user.id, s.ghost_after_days)  # a shorter wait applies right away
     if s.skip_agencies:
         await ingest.remove_agency_jobs(session, user.id)
     await matching.rescore_all(session, user.id)

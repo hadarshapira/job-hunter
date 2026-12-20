@@ -439,7 +439,8 @@ async def test_same_job_with_city_in_hebrew_is_merged(maker, fast_geo, jsearch_k
             "employer_name": "Wix",
             "job_city": "Haifa",
             "job_country": "IL",
-            "job_description": "x " * 200,
+            # The Haifa office's own ad (an ad word-for-word the same is one job, see the next test)
+            "job_description": "Haifa team building search infrastructure. " * 20,
             "job_latitude": HAIFA[0],
             "job_longitude": HAIFA[1],
         },
@@ -456,6 +457,68 @@ async def test_same_job_with_city_in_hebrew_is_merged(maker, fast_geo, jsearch_k
         "Haifa, Israel",
         "Tel Aviv-Yafo, Israel",
     ]  # Tel Aviv twice -> once; Haifa is a different office
+
+
+async def test_same_ad_posted_in_two_cities_is_one_job(maker, fast_geo, jsearch_key, monkeypatch):
+    # Fetcherr's "Data Engineer" came twice: Tel Aviv on Comeet, Netanya on LinkedIn, the same text.
+    # You'd apply twice to one job, so the second one isn't added.
+    ad = (
+        "Fetcherr builds responsible AI that transforms market complexity into measurable profit growth. "
+        "At the core of the company is the Market Model, a proprietary model delivering accurate, granular "
+        "demand predictions with real-time decision intelligence for commercial teams in aviation. "
+        "As a Data Engineer you will design, build and operate batch and streaming pipelines on Spark, "
+        "Kafka and Airflow, own data quality and observability, partner with data scientists on features, "
+        "and scale our lakehouse on cloud infrastructure. Requirements: five years of experience, strong "
+        "Python and SQL, distributed systems knowledge, ownership, curiosity and excellent communication."
+    )
+    same = [
+        {
+            "job_id": "f1",
+            "job_title": "Data Engineer",
+            "employer_name": "Fetcherr",
+            "job_city": "Tel Aviv-Yafo",
+            "job_country": "IL",
+            "job_description": "Engineering Tel Aviv Full-time Description " + ad,
+            "job_latitude": 32.07,
+            "job_longitude": 34.78,
+        },
+        {
+            "job_id": "f2",
+            "job_title": "Data Engineer",
+            "employer_name": "Fetcherr",
+            "job_city": "Netanya",
+            "job_country": "IL",
+            "job_description": ad,
+            "job_latitude": 32.33,
+            "job_longitude": 34.86,
+        },
+    ]
+    monkeypatch.setitem(JSEARCH["data"], "jobs", same)
+    uid = await seed(maker, home=None)
+    async with FakeWeb().client() as c:
+        await ingest.collect(maker, client=c)
+    async with maker() as s:
+        rows = (await s.scalars(select(Job.location).where(Job.user_id == uid, Job.company == "Fetcherr"))).all()
+    assert len(rows) == 1
+
+
+def test_same_text():
+    from app.services.dedup import same_text
+
+    ad = (
+        "We are looking for a data engineer to design and build batch and streaming pipelines on Spark, Kafka "
+        "and Airflow, own data quality and observability, work closely with analysts and data scientists, and "
+        "scale our lakehouse on cloud infrastructure. You bring five years of Python and SQL, distributed systems "
+        "experience, ownership and curiosity."
+    )
+    assert same_text(ad, "Apply now! " + ad)
+    other = (
+        "We are hiring a frontend developer to craft accessible React and TypeScript dashboards, collaborate with "
+        "designers on our component library, improve page performance, write thorough tests and mentor juniors. "
+        "Three years of modern web development and an eye for detail are required."
+    )
+    assert not same_text(ad, other)
+    assert not same_text("short teaser", "short teaser")  # too little text to tell
 
 
 async def test_without_home_distance_is_not_applied(maker, fast_geo, jsearch_key):

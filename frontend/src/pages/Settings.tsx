@@ -177,6 +177,25 @@ export default function SettingsPage() {
         </section>
 
         <section className="card grid gap-3 p-4">
+          <h2 className="font-medium">No reply</h2>
+          <label className="flex flex-wrap items-center gap-2 text-sm">
+            Mark an application <b>ghosted</b> after
+            <input
+              type="number"
+              min={0}
+              max={365}
+              className="input w-20"
+              value={draft.ghost_after_days}
+              onChange={(e) => set('ghost_after_days', Math.max(0, Math.min(365, Number(e.target.value) || 0)))}
+            />
+            days with no reply
+          </label>
+          <p className="-mt-2 text-sm text-muted">
+            Checked every morning, for jobs still on <i>applied</i>. 0 = never. A reply that comes later (interview or rejection) still updates the job.
+          </p>
+        </section>
+
+        <section className="card grid gap-3 p-4">
           <h2 className="font-medium">AI match grade</h2>
           <p className="-mt-2 text-sm text-muted">
             Claude reads your CV and each job and grades the fit the way a recruiter would, with the reasons. It replaces the
