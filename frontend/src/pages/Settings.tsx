@@ -55,6 +55,27 @@ function ChipsInput({ values, onChange, placeholder, suggestions }: { values: st
   )
 }
 
+/** A 0–365 day count. While the box is being edited it may be empty: that changes nothing, and leaving it empty puts the last number back. */
+function DaysInput({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const [text, setText] = useState<string | null>(null) // null = not editing, show value
+  return (
+    <input
+      type="number"
+      min={0}
+      max={365}
+      className="input w-20"
+      value={text ?? String(value)}
+      onChange={(e) => {
+        setText(e.target.value)
+        if (e.target.value.trim() !== '' && Number.isFinite(Number(e.target.value))) {
+          onChange(Math.max(0, Math.min(365, Math.round(Number(e.target.value)))))
+        }
+      }}
+      onBlur={() => setText(null)}
+    />
+  )
+}
+
 export default function SettingsPage() {
   const qc = useQueryClient()
   const settings = useQuery({ queryKey: ['settings'], queryFn: api.settings })
@@ -180,14 +201,7 @@ export default function SettingsPage() {
           <h2 className="font-medium">No reply</h2>
           <label className="flex flex-wrap items-center gap-2 text-sm">
             Mark an application <b>ghosted</b> after
-            <input
-              type="number"
-              min={0}
-              max={365}
-              className="input w-20"
-              value={draft.ghost_after_days}
-              onChange={(e) => set('ghost_after_days', Math.max(0, Math.min(365, Number(e.target.value) || 0)))}
-            />
+            <DaysInput value={draft.ghost_after_days} onChange={(v) => set('ghost_after_days', v)} />
             days with no reply
           </label>
           <p className="-mt-2 text-sm text-muted">
