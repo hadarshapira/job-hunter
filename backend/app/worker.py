@@ -1,7 +1,8 @@
 """Background worker (arq + Redis): scheduled tasks for all users.
 
 Job search at 07:00 and 15:00 Israel time, Gmail every 5 minutes, AI grades every 5 minutes,
-closed-posting sweep every 30 minutes, applications with no reply marked ghosted daily at 06:40 (a few jobs per user, so LinkedIn isn't asked too much at once).
+closed-posting sweep every 30 minutes (a few jobs per user, so LinkedIn isn't asked too much at once),
+applications with no reply marked ghosted daily at 06:40.
 JSearch results are cached for 20 hours, so the paid-quota source is effectively queried once
 a day; company boards are fetched both times.
 """
