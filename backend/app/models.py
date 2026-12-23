@@ -129,6 +129,7 @@ class UserSettings(Base):
     skip_agencies: Mapped[bool] = mapped_column(Boolean, default=True)  # leave out recruitment agencies' jobs
     sources: Mapped[list] = mapped_column(JSON, default=lambda: list(COLLECT_SOURCES))
     ai_grading: Mapped[bool] = mapped_column(Boolean, default=False)  # grade jobs with Claude (costs per job)
+    ghost_after_days: Mapped[int] = mapped_column(Integer, default=30)  # applied with no reply -> ghosted; 0 = never
     gmail_label_applied: Mapped[str] = mapped_column(String(200), default=DEFAULT_LABEL_APPLIED)
     gmail_label_rejected: Mapped[str] = mapped_column(String(200), default=DEFAULT_LABEL_REJECTED)
     gmail_label_interview: Mapped[str] = mapped_column(String(200), default=DEFAULT_LABEL_INTERVIEW)

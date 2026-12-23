@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.collectors import Posting, boards, jsearch, linkedin
 from app.models import COLLECT_SOURCES, CollectionRun, Company, Event, Job, Status, User, UserProfile, UserSettings
 from app.services import agencies, availability, matching
-from app.services.dedup import dedup_key, loose_key
+from app.services.dedup import dedup_key, loose_key, same_text
 from app.services.filters import location_decision, title_matches
 from app.services.geo import geocode, haversine_km, in_israel
 from app.services.importer import USER_AGENT
@@ -161,22 +161,27 @@ async def _add_for_user(
         ).all()
     )
     existing_dedup: set[str] = set()
-    # company|title -> coordinates of jobs already in the feed, to catch the same job with the city
-    # spelled differently ("Tel Aviv-Yafo" vs "תל אביב -יפו") or a company suffix ("Wix.com, Inc.")
-    nearby: dict[str, list[tuple[float | None, float | None]]] = {}
+    # company|title -> coordinates and description of jobs already in the feed, to catch the same job with
+    # the city spelled differently ("Tel Aviv-Yafo" vs "תל אביב -יפו") or a company suffix ("Wix.com, Inc."),
+    # and the same ad posted under another city (Fetcherr "Data Engineer" in Tel Aviv and in Netanya)
+    nearby: dict[str, list[tuple[float | None, float | None, str]]] = {}
     for row in (
         await session.execute(
-            select(Job.dedup_key, Job.title, Job.company, Job.lat, Job.lon).where(Job.user_id == user_id)
+            select(Job.dedup_key, Job.title, Job.company, Job.lat, Job.lon, Job.description).where(
+                Job.user_id == user_id
+            )
         )
     ).all():
         existing_dedup.add(row.dedup_key)
-        nearby.setdefault(loose_key(row.title, row.company), []).append((row.lat, row.lon))
+        nearby.setdefault(loose_key(row.title, row.company), []).append((row.lat, row.lon, row.description))
 
     def is_duplicate(job, lat, lon) -> bool:
         if dedup_key(job.title, job.company, job.location) in existing_dedup:
             return True
-        for olat, olon in nearby.get(loose_key(job.title, job.company), []):
+        for olat, olon, text in nearby.get(loose_key(job.title, job.company), []):
             if lat is None or olat is None or haversine_km(lat, lon, olat, olon) <= 10:
+                return True
+            if same_text(job.description, text):  # farther apart, but the same ad: one job, two cities
                 return True
         return False
 
@@ -241,7 +246,7 @@ async def _add_for_user(
         session.add(new_job)
         existing_keys.add(p.key)
         existing_dedup.add(key)
-        nearby.setdefault(loose_key(job.title, job.company), []).append((p.lat, p.lon))
+        nearby.setdefault(loose_key(job.title, job.company), []).append((p.lat, p.lon, job.description))
         note(p.source, "added")
         added += 1
         if added_jobs is not None:

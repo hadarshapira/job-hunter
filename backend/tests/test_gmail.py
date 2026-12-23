@@ -638,6 +638,19 @@ async def test_never_moves_backwards_but_still_files_email(authed, google):
     assert msgs[0]["action"] == "no_change" and msgs[0]["moved"]
 
 
+async def test_late_interview_invitation_revives_a_ghosted_job(authed, google):
+    jid = await add_job(authed, "Data Engineer", "Claroty", status="ghosted")
+    await connect(authed, google)
+    google.add(
+        "1",
+        "Interview with Claroty",
+        "We'd like to invite you to an interview for the Data Engineer role.",
+        sender="Noa from Claroty <noa@claroty.com>",
+    )
+    await authed.post("/api/gmail/sync")
+    assert (await job(authed, jid))["status"] == "interview"
+
+
 async def test_unknown_job_is_added_as_applied(authed, google):
     await connect(authed, google)
     google.add(

@@ -54,7 +54,8 @@ SEARCH = (
 # Never move a job backwards: which statuses each kind of email may change
 _FROM = {
     CONFIRMATION: {Status.new, Status.saved},
-    INTERVIEW: {Status.new, Status.saved, Status.applied, Status.screening},
+    # ghosted too: a late invitation after the app gave up waiting still counts
+    INTERVIEW: {Status.new, Status.saved, Status.applied, Status.screening, Status.ghosted},
     REJECTION: {s for s in Status if s not in (Status.offer, Status.rejected)},
 }
 _TO = {CONFIRMATION: Status.applied, INTERVIEW: Status.interview, REJECTION: Status.rejected}

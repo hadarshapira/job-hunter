@@ -54,7 +54,7 @@ This document follows each feature from the button you press to the rows saved i
    | Title (`filters.title_matches`) | every word of one of your title phrases appears, in any order. "data engineer" matches "Engineer, Data Platform" and "מהנדס/ת דאטה". Word forms count ("engineer" ~ "engineering"), longer words don't ("data" ≠ "database"). No "skip" word may appear, and with *senior only* the title must be senior / lead / staff / principal… |
    | Location (`filters.location_decision`) | remote: you accept remote. On-site / hybrid / unknown: you accept that mode, and the distance from home is within your limit. Unknown distance is kept, so a good job isn't lost. |
    | Recruitment agency (`agencies.py`) | with *Skip recruitment agencies* on (the default): not posted by a known agency (`agencies.KNOWN`, e.g. Experis, Gotfriends, קבוצת יעל), not a company named "… recruitment / staffing / גיוס והשמה", and the ad's opening doesn't hide the employer ("A global high-tech company in … is looking for", "לארגון ממשלתי גדול", "לחברת הייטק מובילה"). Agency jobs still *new* in your list are removed when you save the setting and at each search; ones you saved or applied to stay. |
-   | Duplicate | not the same job from another source: same company + title + city, or same company + title within 10 km (catches "Tel Aviv-Yafo" vs "תל אביב -יפו" and "Wix.com, Inc." vs "Wix") |
+   | Duplicate | not the same job from another source: same company + title + city, or same company + title within 10 km (catches "Tel Aviv-Yafo" vs "תל אביב -יפו" and "Wix.com, Inc." vs "Wix"), or same company + title with the same ad text (90% of words shared, `dedup.same_text`) at any distance: one ad posted under two cities is one job. A different office with its own ad stays a separate job |
 
 6. **Save:** the job is added with status **new**, a "Found on LinkedIn" timeline entry, the distance from home, and its match grade (section 4).
 7. **Finish:** the run records how many jobs were added, any source errors, and the per-source report shown under *Last search report*.
@@ -143,6 +143,7 @@ Model and effort: `AI_MODEL` (default `claude-sonnet-5-5`) and `AI_EFFORT` (`med
 2. Change the status from the job page (status picker or next-step buttons) or from the **Tracker**. Each change adds a timeline entry such as `saved → applied`.
 3. **Applied** records the date applied and sets a **follow-up** for 7 days later. Due follow-ups show as a banner on the Jobs page and in the Tracker.
 4. **Screening / interview / offer / rejected / ghosted / archived** clear the follow-up.
+   - **Ghosted automatically:** every morning (`services/ghosting.py`) a job still on *applied* whose apply date is more than *Settings → No reply* days ago (30 by default, `user_settings.ghost_after_days`; 0 = never) becomes **ghosted**, with "No reply 30 days after applying" in its timeline. Shortening the wait in Settings applies it right away. A reply that comes later still moves the job on: a rejection → rejected, an interview invitation → interview.
 5. Notes (`POST /api/jobs/{id}/notes`) go into the timeline too. You can also edit contact, notes and the follow-up date on the job.
 6. **Company filter** (Jobs page → **🏢 Companies**): tick companies, then choose **Show only ticked** or **Hide ticked**. Saved on your account right away (`PUT /api/company-filter`, `user_settings.company_filter_mode` / `company_filter`), so it applies on phone and desktop and in every tab. Names match without case or extra spaces ("Acme " = "acme"); jobs with no company are never hidden. It filters the list, the source chips and the *New for you* badge. The company list (`GET /api/jobs/companies`) ignores the filter, so a hidden company can be ticked off again. Jobs from hidden companies are still collected; they're just not shown.
 7. **Stats** (`GET /api/stats`): count per status and per source, number applied, and response rate = applied jobs that reached screening / interview / offer / rejected.
@@ -175,7 +176,7 @@ Every 5 minutes for all users (`worker.py`), or **Check now** (`POST /api/gmail/
    | Email | Status change (only forward, never back) | Gmail |
    |---|---|---|
    | Application received | new / saved → **applied** | moved to your *Application received* label (out of the Inbox) |
-   | Interview invitation | new / saved / applied / screening → **interview** | moved to your *Interview* label |
+   | Interview invitation | new / saved / applied / screening / ghosted → **interview** | moved to your *Interview* label |
    | Rejection | anything except offer / rejected → **rejected** | moved to your *Rejection* label |
 
    The job's timeline gets "Rejection email from …" with a link to the email. A confirmation for a company that isn't in your jobs creates the job (source **email**) and marks it applied. A confirmation that names a company you already have jobs at, even only in its body, never creates a second one: it waits as unmatched. Job emails stay unread.
@@ -229,6 +230,7 @@ Your own rules for mail from a sender (`mail_rules`, `services/gmail/rules.py`),
 | every 5 minutes | `gmail_sync_all`: Gmail check for every connected user, with mail rules and job alerts (section 6) | 4 min |
 | every 5 minutes (:02, :07, …) | `ai_grade_pending`: AI grades for new or changed jobs (section 4); nothing without an API key | 10 min |
 | every 30 minutes (:20, :50) | `remove_closed_all`: removes jobs whose posting closed, a few per user (section 2) | 15 min |
+| daily 06:40 | `mark_ghosted_all`: applications with no reply for the user's *No reply* days → ghosted (section 5) | 5 min |
 
 See what they did: `docker compose logs worker --since 1h`.
 
